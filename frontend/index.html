@@ -31,6 +31,12 @@
           <p>برای شروع وارد حساب خودت شو یا حساب جدید بساز.</p>
         </div>
         <form id="auth-form" class="stack-form">
+          <label for="server-url">نشانی سرور سایفر (برای نسخه نصب‌شده)</label>
+          <div class="server-row">
+            <input id="server-url" type="url" inputmode="url" placeholder="https://your-server.example" autocomplete="url">
+            <button id="save-server-url" class="secondary-button" type="button">ذخیره</button>
+          </div>
+          <p id="server-message" class="message" role="status"></p>
           <label for="email">ایمیل</label>
           <input id="email" name="email" type="email" autocomplete="username" required maxlength="254" placeholder="you@example.com">
           <label for="password">رمز عبور</label>
