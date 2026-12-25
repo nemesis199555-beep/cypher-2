@@ -79,15 +79,13 @@ def test_backup_refuses_overwrite_and_live_database_destination(database, tmp_pa
         create_backup(str(database), str(database))
 
 
-def test_restore_requires_valid_cypher_database(database, tmp_path):
-    backup = tmp_path / "not-cypher.cypherbackup"
-    plain = tmp_path / "plain.sqlite"
+def test_restore_requires_valid_cypher_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("CYPHER_MEMORY_KEY", base64.urlsafe_b64encode(b"b" * 32).decode())
+    plain = tmp_path / "unrelated.sqlite"
     with sqlite3.connect(plain) as db:
         db.execute("CREATE TABLE unrelated (value TEXT)")
-    # A valid encrypted SQLite file without CYPHER's required account table.
-    # The fixture helper uses the same production format by temporarily backing it up.
-    original = database.read_bytes()
-    database.write_bytes(plain.read_bytes())
-    with pytest.raises(BackupError):
-        create_backup(str(database), str(backup))
-    database.write_bytes(original)
+        db.execute("INSERT INTO unrelated VALUES ('not a CYPHER account store')")
+    backup = tmp_path / "not-cypher.cypherbackup"
+    create_backup(str(plain), str(backup))
+    with pytest.raises(BackupError, match="users table"):
+        restore_backup(str(backup), str(tmp_path / "rejected.sqlite3"))
