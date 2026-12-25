@@ -7,6 +7,8 @@ from collections.abc import Mapping
 
 from .model_router import ModelRouter, ModelSpec
 from .providers.openai_compatible import OpenAICompatibleAdapter
+from .providers.anthropic import AnthropicMessagesAdapter
+from .providers.gemini import GeminiGenerateContentAdapter
 
 
 _PROVIDER_ID = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
@@ -26,6 +28,7 @@ def build_model_router_from_env(
       CYPHER_MODEL_<ID>_BASE_URL
       CYPHER_MODEL_<ID>_NAME
       CYPHER_MODEL_<ID>_API_KEY_ENV
+      CYPHER_MODEL_<ID>_PROTOCOL (openai-compatible, anthropic, or gemini)
       CYPHER_MODEL_<ID>_CAPABILITIES (optional, comma-separated)
       CYPHER_MODEL_<ID>_PRIORITY (optional integer)
 
@@ -69,7 +72,18 @@ def build_model_router_from_env(
         if not capabilities or any(not _CAPABILITY.fullmatch(item) for item in capabilities):
             raise ModelProviderConfigError(f"{prefix}CAPABILITIES contains an invalid value.")
 
-        adapter = OpenAICompatibleAdapter(
+        protocol = values.get(prefix + "PROTOCOL", "openai-compatible").strip().lower()
+        adapter_types = {
+            "openai-compatible": OpenAICompatibleAdapter,
+            "anthropic": AnthropicMessagesAdapter,
+            "gemini": GeminiGenerateContentAdapter,
+        }
+        adapter_type = adapter_types.get(protocol)
+        if adapter_type is None:
+            raise ModelProviderConfigError(
+                f"{prefix}PROTOCOL must be openai-compatible, anthropic, or gemini."
+            )
+        adapter = adapter_type(
             base_url=base_url,
             model=model_name,
             api_key_env=api_key_env,
