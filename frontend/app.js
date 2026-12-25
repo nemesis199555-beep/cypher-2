@@ -187,6 +187,7 @@
         "وضعیت: " + result.status,
         "ارزیابی خودکار: " + result.evaluation.status + " · امتیاز " + result.evaluation.score + "/100",
         "مدل: " + result.provider + " / " + result.model,
+        "پاسخ نهایی: " + (result.final_response || result.synthesis_error || "پاسخ نهایی تولید نشد."),
         ...(result.evaluation.warnings || []).map((warning) => "هشدار: " + warning),
         "گام بعدی: " + result.evaluation.next_action,
         "",
