@@ -171,3 +171,57 @@ def test_expired_worker_cannot_mutate_job_before_reclaim(queue, tmp_path, operat
         else:
             queue.save_checkpoint(job.job_id, "worker-1", {"stale": True})
 
+
+
+def test_recurring_schedule_dispatches_due_job_once_and_advances_next_run(queue, tmp_path):
+    schedule = queue.create_recurring_schedule(
+        "owner-a", "repeat this goal", interval_seconds=60,
+    )
+    with sqlite3.connect(str(tmp_path / "jobs.sqlite3")) as db:
+        db.execute(
+            "UPDATE recurring_agent_schedules SET next_run_at = ? WHERE schedule_id = ?",
+            ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), schedule["schedule_id"]),
+        )
+        db.commit()
+
+    assert queue.dispatch_due_recurring() == 1
+    assert queue.dispatch_due_recurring() == 0
+    jobs = queue.list_for_owner("owner-a")
+    assert len(jobs) == 1
+    assert jobs[0].payload == {"goal": "repeat this goal"}
+    updated = queue.get_recurring_schedule("owner-a", schedule["schedule_id"])
+    assert updated["last_enqueued_at"] is not None
+    assert datetime.fromisoformat(updated["next_run_at"]) > datetime.now(timezone.utc)
+
+
+def test_recurring_schedule_pause_resume_delete_and_owner_isolation(queue):
+    schedule = queue.create_recurring_schedule(
+        "owner-a", "private recurring goal", interval_seconds=3600,
+    )
+    schedule_id = schedule["schedule_id"]
+    assert queue.get_recurring_schedule("owner-b", schedule_id) is None
+    assert queue.set_recurring_enabled("owner-a", schedule_id, False)
+    assert queue.get_recurring_schedule("owner-a", schedule_id)["enabled"] is False
+    assert queue.set_recurring_enabled("owner-a", schedule_id, True)
+    assert queue.get_recurring_schedule("owner-a", schedule_id)["enabled"] is True
+    assert queue.delete_recurring_schedule("owner-b", schedule_id) is False
+    assert queue.delete_recurring_schedule("owner-a", schedule_id) is True
+    assert queue.get_recurring_schedule("owner-a", schedule_id) is None
+
+
+def test_recurring_schedule_encrypts_goal_at_rest(queue, tmp_path):
+    queue.create_recurring_schedule(
+        "owner-a", "secret recurring phrase", interval_seconds=3600,
+    )
+    raw = (tmp_path / "jobs.sqlite3").read_bytes()
+    assert b"secret recurring phrase" not in raw
+
+
+def test_recurring_schedule_rejects_invalid_interval_and_first_run(queue):
+    with pytest.raises(ValueError, match="interval_seconds"):
+        queue.create_recurring_schedule("owner-a", "goal", interval_seconds=30)
+    with pytest.raises(ValueError, match="First recurring run"):
+        queue.create_recurring_schedule(
+            "owner-a", "goal", interval_seconds=60,
+            start_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        )
