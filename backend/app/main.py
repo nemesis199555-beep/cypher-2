@@ -82,7 +82,7 @@ def bearer_user_id(authorization: Annotated[str | None, Header()] = None) -> str
 app.include_router(
     create_memory_router(
         current_user_dependency=bearer_user_id,
-        database_path=settings.database_path,
+        database_path=lambda: settings.database_path,
     )
 )
 
