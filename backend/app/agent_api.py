@@ -209,6 +209,8 @@ def run_agent_goal(
             for step_id, outcome in snapshot.items()
         })
 
+    owner_preferences_context = preferences.get(owner_id)["preferences"]
+
     result = AgentOrchestrator(
         model_router=model_router,
         planner=TaskPlanner(),
@@ -216,6 +218,7 @@ def run_agent_goal(
         synthesize=True,
     ).run(
         goal,
+        owner_preferences=owner_preferences_context,
         resume_from=restored_outcomes,
         checkpoint_callback=persist_checkpoint if checkpoint_callback is not None else None,
     )
