@@ -132,3 +132,15 @@ def test_chat_rejects_unsupported_or_invalid_parameters(client, monkeypatch, par
         json={"prompt": "hello", "parameters": parameters},
     )
     assert response.status_code == 422
+
+
+
+def test_chat_returns_service_error_for_invalid_provider_configuration(client, monkeypatch):
+    configure_provider(monkeypatch)
+    monkeypatch.setenv("PRIMARY_KEY", "test-secret")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_BASE_URL", "http://insecure.example.test/v1")
+    response = client.post(
+        "/v1/chat", headers={"X-Owner": "owner-a"}, json={"prompt": "hello"}
+    )
+    assert response.status_code == 503
+    assert "insecure.example" not in response.text
