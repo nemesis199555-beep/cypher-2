@@ -126,7 +126,7 @@ def test_model_router_enforces_combined_input_budget():
         ModelSpec("provider", "model", frozenset({"general"}), lambda _r: "ok")
     )
     history = tuple(
-        {"role": "user", "content": "x" * 20_000} for _ in range(4)
+        {"role": "user", "content": "x" * 20_000} for _ in range(5)
     )
     with pytest.raises(ValueError, match="Combined model input"):
         router.route(
