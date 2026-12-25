@@ -113,6 +113,16 @@ def run_agent_goal(
             },
         )
     )
+    from .evolution_engine import EvolutionEngine, EvolutionJournal
+    evolution_journal = EvolutionJournal(database_path)
+    evolution_journal.initialize()
+    runtime.register(ToolSpec(
+        name="learning.summary", capability="learning.read",
+        handler=lambda args: evolution_journal.learning_summary(owner_id, args.get("limit", 30)),
+        description="Read owner-scoped aggregate execution quality history and recurring error categories. This contains no prompts or model outputs.",
+        input_schema={"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100}},"additionalProperties":False},
+    ))
+
     if os.getenv("TAVILY_API_KEY"):
         research = TavilySearchAdapter()
         runtime.register(
@@ -145,9 +155,6 @@ def run_agent_goal(
         )
 
     if os.getenv("TAVILY_API_KEY"):
-        from .evolution_engine import EvolutionEngine, EvolutionJournal
-        evolution_journal = EvolutionJournal(database_path)
-        evolution_journal.initialize()
         evolution_engine = EvolutionEngine(evolution_journal, TavilySearchAdapter())
         runtime.register(ToolSpec(
             name="evolution.discover", capability="evolution.research",
@@ -230,6 +237,23 @@ def run_agent_goal(
         owner_preferences=owner_preferences_context,
         resume_from=restored_outcomes,
         checkpoint_callback=persist_checkpoint if checkpoint_callback is not None else None,
+    )
+
+    warning_codes = []
+    for planned_step, outcome_step in zip(result.plan.steps, result.outcome.steps):
+        if outcome_step.status == "failed":
+            warning_codes.append("step_failed")
+        elif outcome_step.status == "blocked":
+            warning_codes.append("step_blocked")
+        elif planned_step.tool_name in {"web.search", "evolution.discover"} and outcome_step.result == []:
+            warning_codes.append("empty_research")
+        elif outcome_step.status == "succeeded" and isinstance(outcome_step.result, str) and not outcome_step.result.strip():
+            warning_codes.append("empty_text")
+    evolution_journal.record_evaluation(
+        owner_id, status=result.evaluation.status, score=result.evaluation.score,
+        completed_steps=result.evaluation.completed_steps,
+        failed_steps=result.evaluation.failed_steps,
+        blocked_steps=result.evaluation.blocked_steps, warning_codes=warning_codes,
     )
 
     return {
