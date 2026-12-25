@@ -1,13 +1,14 @@
-"""Authenticated chat endpoint backed by CYPHER's multi-provider model router."""
-import os
-from typing import Any, Callable, Literal
+"""Authenticated multi-turn chat API backed by encrypted conversation history."""
+from collections.abc import Callable
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
+from .conversation_store import ConversationStoreError, EncryptedConversationStore
 from .model_provider_config import ModelProviderConfigError, build_model_router_from_env
-from .providers.openai_compatible import ProviderConfigurationError
 from .model_router import ModelRequest
+from .providers.openai_compatible import ProviderConfigurationError
 
 
 class ChatRequest(BaseModel):
@@ -15,21 +16,41 @@ class ChatRequest(BaseModel):
     task: Literal["general", "planning", "coding", "research"] = "general"
     system_prompt: str = Field(default="", max_length=4_000)
     parameters: dict[str, Any] = Field(default_factory=dict)
+    conversation_id: str | None = Field(default=None, max_length=64)
 
 
-def create_chat_router(*, current_user_dependency: Callable) -> APIRouter:
+def create_chat_router(
+    *,
+    current_user_dependency: Callable,
+    database_path: Callable[[], str] | str,
+) -> APIRouter:
     router = APIRouter(prefix="/v1/chat", tags=["chat"])
 
     @router.post("")
     def chat(
         request: ChatRequest,
-        _owner_id: str = Depends(current_user_dependency),
+        owner_id: str = Depends(current_user_dependency),
     ) -> dict:
         if not request.prompt.strip():
             raise HTTPException(status_code=422, detail="Prompt cannot be blank.")
         parameters = _validate_parameters(request.parameters)
+
+        path = database_path() if callable(database_path) else database_path
         try:
+            conversations = EncryptedConversationStore(path)
+            conversations.initialize()
+            history = ()
+            if request.conversation_id:
+                conversation = conversations.get(owner_id, request.conversation_id)
+                if conversation is None:
+                    raise HTTPException(status_code=404, detail="Conversation not found.")
+                history = conversation.messages
             model_router = build_model_router_from_env()
+        except ConversationStoreError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Encrypted conversation history is not configured.",
+            ) from None
         except (ModelProviderConfigError, ProviderConfigurationError, ValueError):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -43,6 +64,7 @@ def create_chat_router(*, current_user_dependency: Callable) -> APIRouter:
                     prompt=request.prompt,
                     system_prompt=request.system_prompt,
                     parameters=parameters,
+                    history=history,
                 )
             )
         except LookupError:
@@ -56,7 +78,21 @@ def create_chat_router(*, current_user_dependency: Callable) -> APIRouter:
                 detail="All configured model providers failed.",
             ) from None
 
+        conversation_id = request.conversation_id
+        if conversation_id is None:
+            conversation_id = conversations.create(owner_id).conversation_id
+        try:
+            conversations.append_turn(
+                owner_id, conversation_id, request.prompt, result.content
+            )
+        except ConversationStoreError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Conversation history could not be stored securely.",
+            ) from None
+
         return {
+            "conversation_id": conversation_id,
             "provider": result.provider,
             "model": result.model,
             "content": result.content,
