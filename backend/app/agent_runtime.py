@@ -20,7 +20,7 @@ class ToolSpec:
     handler: ToolHandler
     approval_required: bool = False
     description: str = ""
-    input_schema: Mapping[str, Any] = None
+    input_schema: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
