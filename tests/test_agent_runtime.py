@@ -83,3 +83,26 @@ def test_unknown_tool_and_invalid_names_are_rejected():
         runtime.execute("missing.tool")
     with pytest.raises(ValueError):
         runtime.grant("not valid")
+
+
+def test_tool_catalog_exposes_descriptions_and_json_schemas_only():
+    runtime = AgentRuntime()
+    runtime.register(
+        ToolSpec(
+            name="notes.search",
+            capability="memory.read",
+            handler=lambda _args: [],
+            description="Search the current owner's saved notes.",
+            input_schema={
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        )
+    )
+
+    catalog = runtime.tool_catalog
+    assert catalog[0]["name"] == "notes.search"
+    assert catalog[0]["description"] == "Search the current owner's saved notes."
+    assert catalog[0]["input_schema"]["required"] == ["query"]
+    assert "handler" not in catalog[0]
