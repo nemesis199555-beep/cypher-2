@@ -57,7 +57,7 @@ def test_failed_job_retries_then_becomes_terminal(queue):
     assert retry.attempts == 1
     # Make the retry due without waiting for its production delay.
     with sqlite3.connect(queue._database_path) as db:
-        db.execute("UPDATE agent_jobs SET available_at = ?", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("UPDATE agent_jobs SET available_at = ? WHERE job_id = ?", (datetime.now(timezone.utc).isoformat(), job.job_id))
         db.commit()
 
     second = queue.claim_next("worker-2")
