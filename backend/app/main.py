@@ -11,9 +11,17 @@ from pydantic import BaseModel, Field
 
 from .auth import create_access_token, decode_access_token, hash_password, verify_password
 from .config import load_settings
+from .memory_api import create_memory_router
 
 settings = load_settings()
 app = FastAPI(title="CYPHER API", version="0.1.0")
+
+app.include_router(
+    create_memory_router(
+        current_user_dependency=bearer_user_id,
+        database_path=settings.database_path,
+    )
+)
 
 
 def connect_db() -> sqlite3.Connection:
