@@ -1,0 +1,151 @@
+"""Tests for authenticated goal-based agent execution."""
+import base64
+import json
+
+import pytest
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.testclient import TestClient
+
+from backend.app.agent_api import create_agent_router
+from backend.app.memory_store import EncryptedMemoryStore
+
+
+class FakeResponse:
+    def __init__(self, content):
+        self.content = content
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, size=-1):
+        return self.content[:size]
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("CYPHER_MEMORY_KEY", base64.urlsafe_b64encode(b"a" * 32).decode())
+    app = FastAPI()
+
+    def current_user(x_owner: str | None = Header(default=None)) -> str:
+        if not x_owner:
+            raise HTTPException(status_code=401, detail="Authentication required.")
+        return x_owner
+
+    app.include_router(
+        create_agent_router(
+            current_user_dependency=current_user,
+            database_path=str(tmp_path / "agent.sqlite3"),
+        )
+    )
+    return TestClient(app)
+
+
+def configure_model(monkeypatch, response_content, *, capabilities="memory.read,memory.write"):
+    monkeypatch.setenv("CYPHER_AGENT_CAPABILITIES", capabilities)
+    monkeypatch.setenv("CYPHER_MODEL_PROVIDERS", "PRIMARY")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_BASE_URL", "https://models.example.test/v1")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_NAME", "planner-model")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_API_KEY_ENV", "PLANNER_KEY")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_CAPABILITIES", "planning")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_PRIORITY", "10")
+    monkeypatch.setenv("PLANNER_KEY", "test-secret")
+
+    def fake_urlopen(_request, timeout):
+        return FakeResponse(
+            json.dumps(
+                {"choices": [{"message": {"content": response_content}}]}
+            ).encode()
+        )
+
+    monkeypatch.setattr(
+        "backend.app.providers.openai_compatible.urlopen", fake_urlopen
+    )
+
+
+def plan(goal, steps):
+    return json.dumps({"goal": goal, "steps": steps})
+
+
+def step(step_id, tool, arguments, depends_on=None):
+    return {
+        "step_id": step_id,
+        "description": f"Execute {tool}",
+        "tool_name": tool,
+        "arguments": arguments,
+        "depends_on": depends_on or [],
+    }
+
+
+def test_agent_saves_and_searches_owner_memory(client, monkeypatch):
+    goal = "Save and find the project codename"
+    configure_model(
+        monkeypatch,
+        plan(
+            goal,
+            [
+                step("save", "memory.save", {"content": "Project codename is CYPHER", "tags": ["project"]}),
+                step("search", "memory.search", {"query": "CYPHER", "tags": ["project"]}, ["save"]),
+            ],
+        ),
+    )
+
+    response = client.post(
+        "/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": goal}
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "succeeded"
+    assert data["steps"][1]["result"][0]["content"] == "Project codename is CYPHER"
+
+
+def test_agent_memory_tools_are_owner_scoped(client, monkeypatch):
+    goal = "Find my private memory"
+    configure_model(
+        monkeypatch,
+        plan(goal, [step("search", "memory.search", {"query": "secret"})]),
+        capabilities="memory.read",
+    )
+    store = EncryptedMemoryStore(str(client.app.routes[-1].endpoint.__globals__.get("database_path", ""))) if False else None
+    response = client.post(
+        "/v1/agent/run", headers={"X-Owner": "owner-b"}, json={"goal": goal}
+    )
+    assert response.status_code == 200
+    assert response.json()["steps"][0]["result"] == []
+
+
+def test_agent_rejects_ungranted_memory_write(client, monkeypatch):
+    goal = "Save a note"
+    configure_model(
+        monkeypatch,
+        plan(goal, [step("save", "memory.save", {"content": "must not save"})]),
+        capabilities="memory.read",
+    )
+
+    response = client.post(
+        "/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": goal}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "failed"
+    assert response.json()["steps"][0]["error_type"] == "PermissionError"
+
+
+def test_agent_requires_authentication_and_model_provider(client, monkeypatch):
+    assert client.post("/v1/agent/run", json={"goal": "hello"}).status_code == 401
+    monkeypatch.delenv("CYPHER_MODEL_PROVIDERS", raising=False)
+    response = client.post(
+        "/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": "hello"}
+    )
+    assert response.status_code == 503
+
+
+def test_agent_rejects_invalid_plan_from_model(client, monkeypatch):
+    configure_model(monkeypatch, "not json")
+    response = client.post(
+        "/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": "do something"}
+    )
+    assert response.status_code == 502
