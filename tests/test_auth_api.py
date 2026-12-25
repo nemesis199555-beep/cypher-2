@@ -139,3 +139,24 @@ def test_agent_route_is_mounted_and_requires_valid_account(client):
     )
     assert response.status_code == 503
     assert response.json()["detail"] == "No configured model supports agent planning."
+
+
+def test_agent_job_routes_are_mounted_and_owner_authenticated(client):
+    registered = client.post(
+        "/v1/auth/register",
+        json={"email": "jobs@example.com", "password": "a-strong-password-123"},
+    )
+    token = registered.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = client.post(
+        "/v1/agent/jobs",
+        headers=headers,
+        json={"goal": "run this in the background"},
+    )
+    assert created.status_code == 202
+    job_id = created.json()["job_id"]
+
+    listed = client.get("/v1/agent/jobs", headers=headers)
+    assert any(item["job_id"] == job_id for item in listed.json()["items"])
+    assert client.get("/v1/agent/jobs").status_code == 401
