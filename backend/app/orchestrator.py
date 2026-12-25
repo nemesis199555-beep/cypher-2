@@ -72,6 +72,8 @@ class AgentOrchestrator:
         *,
         resume_from: Mapping[str, StepOutcome] | None = None,
         checkpoint_callback: Callable[[Mapping[str, StepOutcome]], None] | None = None,
+        durable_checkpoint_callback: Callable[[Mapping[str, Any]], None] | None = None,
+        plan_snapshot: Mapping[str, Any] | None = None,
         owner_preferences: Mapping[str, Any] | None = None,
     ) -> OrchestrationResult:
         if not isinstance(goal, str) or not goal.strip():
@@ -88,29 +90,44 @@ class AgentOrchestrator:
             + preferences_json
         ) if owner_preferences else ""
 
-        response = self._model_router.route(
-            ModelRequest(
-                task="planning",
-                system_prompt=(
-                    "You are CYPHER's task planner. Return only one JSON object with "
-                    "exactly these top-level keys: goal, steps. Each step must have "
-                    "exactly these keys: step_id, description, tool_name, arguments, "
-                    "depends_on. Every step must call one tool from the available "
-                    "catalog. Use only tools with capability_granted=true and follow each input_schema. "
-                    "arguments must be a JSON object. depends_on must be an array of "
-                    "step_id strings. Do not include markdown, commentary, or code.\n"
-                    "AVAILABLE TOOL CATALOG: "
-                    + json.dumps(self._runtime.tool_catalog, ensure_ascii=False, sort_keys=True)
-                ),
-                prompt=(
-                    "Create a safe, minimal, dependency-aware tool plan for this goal. "
-                    "Do not invent tool names or claim tools are available. "
-                    f"GOAL:\n{goal}" + preference_context
-                ),
-                parameters={"temperature": 0},
+        if plan_snapshot is None:
+            response = self._model_router.route(
+                ModelRequest(
+                    task="planning",
+                    system_prompt=(
+                        "You are CYPHER's task planner. Return only one JSON object with "
+                        "exactly these top-level keys: goal, steps. Each step must have "
+                        "exactly these keys: step_id, description, tool_name, arguments, "
+                        "depends_on. Every step must call one tool from the available "
+                        "catalog. Use only tools with capability_granted=true and follow each input_schema. "
+                        "arguments must be a JSON object. depends_on must be an array of "
+                        "step_id strings. Do not include markdown, commentary, or code.\n"
+                        "AVAILABLE TOOL CATALOG: "
+                        + json.dumps(self._runtime.tool_catalog, ensure_ascii=False, sort_keys=True)
+                    ),
+                    prompt=(
+                        "Create a safe, minimal, dependency-aware tool plan for this goal. "
+                        "Do not invent tool names or claim tools are available. "
+                        f"GOAL:\n{goal}" + preference_context
+                    ),
+                    parameters={"temperature": 0},
+                )
             )
-        )
-        plan = self._parse_plan(response.content, goal)
+            plan = self._parse_plan(response.content, goal)
+            provider_name = response.provider
+            model_name = response.model
+        else:
+            try:
+                snapshot_json = json.dumps(
+                    dict(plan_snapshot), ensure_ascii=False, allow_nan=False,
+                    separators=(",", ":"),
+                )
+            except (TypeError, ValueError):
+                raise PlanGenerationError("Stored plan snapshot is invalid.") from None
+            plan = self._parse_plan(snapshot_json, goal)
+            provider_name = "checkpoint"
+            model_name = "stored-plan"
+
         self._planner.validate(plan)
 
         def execute_step(step: PlanStep, dependency_results: Mapping[str, Any]) -> Any:
@@ -127,11 +144,46 @@ class AgentOrchestrator:
             )
             return execution.result
 
+        def persist_snapshot(snapshot: Mapping[str, StepOutcome]) -> None:
+            if checkpoint_callback is not None:
+                checkpoint_callback(snapshot)
+            if durable_checkpoint_callback is not None:
+                durable_checkpoint_callback({
+                    "schema_version": 1,
+                    "plan": {
+                        "goal": plan.goal,
+                        "steps": [
+                            {
+                                "step_id": item.step_id,
+                                "description": item.description,
+                                "tool_name": item.tool_name,
+                                "arguments": dict(item.arguments),
+                                "depends_on": list(item.depends_on),
+                            }
+                            for item in plan.steps
+                        ],
+                    },
+                    "outcomes": {
+                        step_id: {
+                            "step_id": item.step_id,
+                            "status": item.status,
+                            "result": item.result,
+                            "error_type": item.error_type,
+                            "timestamp": item.timestamp,
+                        }
+                        for step_id, item in snapshot.items()
+                    },
+                })
+
         outcome = self._planner.execute(
             plan,
             execute_step,
             resume_from=resume_from,
-            checkpoint_callback=checkpoint_callback,
+            checkpoint_callback=(
+                persist_snapshot
+                if checkpoint_callback is not None or durable_checkpoint_callback is not None
+                else None
+            ),
         )
         evaluation = SelfEvaluator().evaluate(plan, outcome)
         final_response = None
@@ -185,8 +237,8 @@ class AgentOrchestrator:
                 synthesis_error = "Execution evidence could not be safely serialized."
 
         return OrchestrationResult(
-            provider=response.provider,
-            model=response.model,
+            provider=provider_name,
+            model=model_name,
             plan=plan,
             outcome=outcome,
             evaluation=evaluation,
