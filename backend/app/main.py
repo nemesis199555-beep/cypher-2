@@ -7,6 +7,8 @@ from typing import Annotated
 
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .auth import create_access_token, decode_access_token, hash_password, verify_password
@@ -18,6 +20,20 @@ from .memory_api import create_memory_router
 
 settings = load_settings()
 app = FastAPI(title="CYPHER API", version="0.1.0")
+
+_allowed_origins = [
+    origin.strip()
+    for origin in __import__("os").getenv("CYPHER_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+if _allowed_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
 
 
@@ -174,3 +190,9 @@ def me(user_id: Annotated[str, Depends(bearer_user_id)]) -> dict:
         "email": user["email"],
         "created_at": user["created_at"],
     }
+
+
+# Serve the installable PWA from the same origin as the API.
+_FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+if _FRONTEND_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIR), html=True), name="frontend")
