@@ -65,14 +65,13 @@ def build_model_router_from_env(
                 f"{prefix}PRIORITY must be an integer."
             ) from None
 
-        if not base_url or not model_name or not api_key_env:
+        protocol = values.get(prefix + "PROTOCOL", "openai-compatible").strip().lower()
+        if not base_url or not model_name or (not api_key_env and protocol != "local-openai-compatible"):
             raise ModelProviderConfigError(
-                f"{prefix}BASE_URL, NAME, and API_KEY_ENV are required."
+                f"{prefix}BASE_URL and NAME are required; API_KEY_ENV is required except for loopback local providers."
             )
         if not capabilities or any(not _CAPABILITY.fullmatch(item) for item in capabilities):
             raise ModelProviderConfigError(f"{prefix}CAPABILITIES contains an invalid value.")
-
-        protocol = values.get(prefix + "PROTOCOL", "openai-compatible").strip().lower()
         adapter_types = {
             "openai-compatible": OpenAICompatibleAdapter,
             "local-openai-compatible": OpenAICompatibleAdapter,
