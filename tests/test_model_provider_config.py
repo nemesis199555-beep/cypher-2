@@ -115,3 +115,46 @@ def test_unknown_provider_protocol_is_rejected():
     values["CYPHER_MODEL_PRIMARY_PROTOCOL"] = "unknown"
     with pytest.raises(ModelProviderConfigError, match="PROTOCOL"):
         build_model_router_from_env(values)
+
+
+def test_local_openai_compatible_provider_works_without_cloud_api_key(monkeypatch):
+    values = {"CYPHER_MODEL_PROVIDERS": "LOCAL"}
+    values.update(provider_env(
+        "LOCAL", model="qwen3-local", key_env="", priority=20,
+        base_url="http://127.0.0.1:11434/v1",
+    ))
+    values["CYPHER_MODEL_LOCAL_PROTOCOL"] = "local-openai-compatible"
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["headers"] = dict(request.header_items())
+        captured["body"] = json.loads(request.data.decode())
+        return FakeResponse(json.dumps({
+            "choices": [{"message": {"content": "local model answer"}}]
+        }).encode())
+
+    monkeypatch.setattr(
+        "backend.app.providers.openai_compatible.urlopen", fake_urlopen
+    )
+    router = build_model_router_from_env(values)
+    result = router.route(ModelRequest(task="general", prompt="hello"))
+
+    assert result.provider == "local"
+    assert result.model == "qwen3-local"
+    assert result.content == "local model answer"
+    assert captured["url"] == "http://127.0.0.1:11434/v1/chat/completions"
+    assert "Authorization" not in captured["headers"]
+    assert captured["body"]["model"] == "qwen3-local"
+
+
+def test_local_provider_rejects_plain_http_non_loopback_hosts():
+    values = {"CYPHER_MODEL_PROVIDERS": "LOCAL"}
+    values.update(provider_env(
+        "LOCAL", model="model", key_env="", priority=1,
+        base_url="http://192.0.2.10:11434/v1",
+    ))
+    values["CYPHER_MODEL_LOCAL_PROTOCOL"] = "local-openai-compatible"
+
+    with pytest.raises(Exception, match="HTTPS"):
+        build_model_router_from_env(values)
