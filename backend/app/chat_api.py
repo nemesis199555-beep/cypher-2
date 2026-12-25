@@ -26,6 +26,28 @@ def create_chat_router(
 ) -> APIRouter:
     router = APIRouter(prefix="/v1/chat", tags=["chat"])
 
+    @router.get("/{conversation_id}")
+    def get_conversation(
+        conversation_id: str,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        path = database_path() if callable(database_path) else database_path
+        try:
+            conversation = EncryptedConversationStore(path).get(owner_id, conversation_id)
+        except ConversationStoreError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Encrypted conversation history is not available.",
+            ) from None
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+        return {
+            "conversation_id": conversation.conversation_id,
+            "messages": list(conversation.messages),
+            "created_at": conversation.created_at,
+            "updated_at": conversation.updated_at,
+        }
+
     @router.post("")
     def chat(
         request: ChatRequest,
