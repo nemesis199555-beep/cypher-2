@@ -1,0 +1,265 @@
+"""Encrypted, owner-scoped persistent memory storage for CYPHER."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+from uuid import uuid4
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+class MemoryConfigurationError(RuntimeError):
+    """Memory encryption is not configured correctly."""
+
+
+@dataclass(frozen=True)
+class MemoryRecord:
+    memory_id: str
+    content: str
+    tags: tuple[str, ...]
+    created_at: str
+    expires_at: str | None
+
+
+class EncryptedMemoryStore:
+    """SQLite persistence with AES-256-GCM encryption and strict owner scoping.
+
+    The encryption key must be a URL-safe base64-encoded 32-byte value supplied
+    through CYPHER_MEMORY_KEY. It is never generated or persisted by this class.
+    """
+
+    MAX_CONTENT_CHARS = 16_000
+    MAX_TAGS = 20
+    MAX_SCAN_ROWS = 5_000
+
+    def __init__(self, database_path: str, *, key_env: str = "CYPHER_MEMORY_KEY") -> None:
+        key_text = os.getenv(key_env, "")
+        try:
+            key = base64.urlsafe_b64decode(key_text.encode("ascii"))
+        except (ValueError, UnicodeEncodeError):
+            raise MemoryConfigurationError(
+                f"{key_env} must be a URL-safe base64-encoded 32-byte key."
+            ) from None
+        if len(key) != 32:
+            raise MemoryConfigurationError(
+                f"{key_env} must be a URL-safe base64-encoded 32-byte key."
+            )
+        self._cipher = AESGCM(key)
+        self._database_path = database_path
+
+    def initialize(self) -> None:
+        self._ensure_parent()
+        with self._connect() as db:
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS memories (
+                    memory_id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT,
+                    nonce BLOB NOT NULL,
+                    ciphertext BLOB NOT NULL
+                )
+                """
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_memories_owner_created "
+                "ON memories(owner_id, created_at)"
+            )
+
+    def add(
+        self,
+        owner_id: str,
+        content: str,
+        *,
+        tags: Iterable[str] = (),
+        expires_at: datetime | None = None,
+    ) -> MemoryRecord:
+        self._validate_owner(owner_id)
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Memory content must be a non-empty string.")
+        if len(content) > self.MAX_CONTENT_CHARS:
+            raise ValueError("Memory content exceeds the size limit.")
+
+        normalized_tags = self._normalize_tags(tags)
+        now = datetime.now(timezone.utc).isoformat()
+        expiry = self._format_expiry(expires_at)
+        if expiry and expiry <= now:
+            raise ValueError("expires_at must be in the future.")
+
+        memory_id = uuid4().hex
+        plaintext = json.dumps(
+            {"content": content, "tags": normalized_tags},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        nonce = os.urandom(12)
+        ciphertext = self._cipher.encrypt(
+            nonce, plaintext, self._aad(owner_id, memory_id)
+        )
+
+        self.initialize()
+        with self._connect() as db:
+            db.execute(
+                """
+                INSERT INTO memories
+                    (memory_id, owner_id, created_at, expires_at, nonce, ciphertext)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (memory_id, owner_id, now, expiry, nonce, ciphertext),
+            )
+        return MemoryRecord(memory_id, content, tuple(normalized_tags), now, expiry)
+
+    def get(self, owner_id: str, memory_id: str) -> MemoryRecord | None:
+        self._validate_owner(owner_id)
+        with self._connect() as db:
+            row = db.execute(
+                """
+                SELECT memory_id, owner_id, created_at, expires_at, nonce, ciphertext
+                FROM memories
+                WHERE owner_id = ? AND memory_id = ?
+                """,
+                (owner_id, memory_id),
+            ).fetchone()
+        if row is None or self._is_expired(row[3]):
+            return None
+        return self._decrypt_row(row)
+
+    def search(
+        self,
+        owner_id: str,
+        *,
+        query: str = "",
+        tags: Iterable[str] = (),
+        limit: int = 50,
+    ) -> tuple[MemoryRecord, ...]:
+        self._validate_owner(owner_id)
+        if not isinstance(query, str):
+            raise ValueError("query must be a string.")
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        required_tags = set(self._normalize_tags(tags))
+        needle = query.casefold().strip()
+
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT memory_id, owner_id, created_at, expires_at, nonce, ciphertext
+                FROM memories
+                WHERE owner_id = ?
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (owner_id, self.MAX_SCAN_ROWS),
+            ).fetchall()
+
+        matches: list[MemoryRecord] = []
+        now = datetime.now(timezone.utc).isoformat()
+        for row in rows:
+            if row[3] and row[3] <= now:
+                continue
+            record = self._decrypt_row(row)
+            if needle and needle not in record.content.casefold():
+                continue
+            if required_tags and not required_tags.issubset(record.tags):
+                continue
+            matches.append(record)
+            if len(matches) >= limit:
+                break
+        return tuple(matches)
+
+    def delete(self, owner_id: str, memory_id: str) -> bool:
+        self._validate_owner(owner_id)
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM memories WHERE owner_id = ? AND memory_id = ?",
+                (owner_id, memory_id),
+            )
+        return cursor.rowcount > 0
+
+    def prune_expired(self) -> int:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM memories WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                (now,),
+            )
+        return cursor.rowcount
+
+    def _decrypt_row(self, row: tuple) -> MemoryRecord:
+        memory_id, owner_id, created_at, expires_at, nonce, ciphertext = row
+        try:
+            plaintext = self._cipher.decrypt(
+                nonce, ciphertext, self._aad(owner_id, memory_id)
+            )
+            payload = json.loads(plaintext.decode("utf-8"))
+            content = payload["content"]
+            tags = payload["tags"]
+        except Exception:
+            # Do not expose ciphertext, keys, or decrypted payload in exceptions.
+            raise MemoryConfigurationError(
+                "Memory authentication failed; check the encryption key and stored data."
+            ) from None
+        if not isinstance(content, str) or not isinstance(tags, list):
+            raise MemoryConfigurationError("Stored memory payload is invalid.")
+        return MemoryRecord(
+            memory_id, content, tuple(tags), created_at, expires_at
+        )
+
+    @staticmethod
+    def _aad(owner_id: str, memory_id: str) -> bytes:
+        return f"cypher-memory:v1:{owner_id}:{memory_id}".encode("utf-8")
+
+    @staticmethod
+    def _validate_owner(owner_id: str) -> None:
+        if (
+            not isinstance(owner_id, str)
+            or not owner_id
+            or owner_id.strip() != owner_id
+            or len(owner_id) > 128
+        ):
+            raise ValueError("A valid owner_id is required.")
+
+    @classmethod
+    def _normalize_tags(cls, tags: Iterable[str]) -> list[str]:
+        values = list(tags)
+        if len(values) > cls.MAX_TAGS:
+            raise ValueError("Too many memory tags.")
+        normalized = []
+        for tag in values:
+            if not isinstance(tag, str) or not tag or tag.strip() != tag or len(tag) > 48:
+                raise ValueError("Memory tags must be non-empty strings up to 48 characters.")
+            normalized.append(tag.casefold())
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("Memory tags must be unique.")
+        return normalized
+
+    @staticmethod
+    def _format_expiry(value: datetime | None) -> str | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("expires_at must be timezone-aware.")
+        return value.astimezone(timezone.utc).isoformat()
+
+    @staticmethod
+    def _is_expired(value: str | None) -> bool:
+        return bool(value and value <= datetime.now(timezone.utc).isoformat())
+
+    def _ensure_parent(self) -> None:
+        if self._database_path != ":memory:":
+            Path(self._database_path).expanduser().resolve().parent.mkdir(
+                parents=True, exist_ok=True
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        self._ensure_parent()
+        connection = sqlite3.connect(self._database_path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        return connection
