@@ -15,6 +15,7 @@ CYPHER is a personal AI assistant project owned and directed by its maintainer. 
 - AES-256-GCM encrypted, owner-scoped persistent memory with search, expiry metadata, and deletion.
 - Authenticated multi-provider chat API: `POST /v1/chat` accepts a prompt, task capability, system prompt, and bounded generation parameters; provider fallback is applied automatically.
 - Authenticated goal-based agent API: `POST /v1/agent/run` asks a configured model to create a strict JSON plan and execute registered memory tools through the capability-checked runtime.
+- Persistent background agent jobs: submit with `POST /v1/agent/jobs`, inspect with `GET /v1/agent/jobs` or `GET /v1/agent/jobs/{job_id}`, and cancel queued jobs with `DELETE /v1/agent/jobs/{job_id}`.
 - Authenticated memory API:
   - `POST /v1/memory` — save a memory.
   - `GET /v1/memory` — search memories using `query`, `tags`, and `limit`.
@@ -50,6 +51,14 @@ uvicorn backend.app.main:app --reload
 ```
 
 API documentation: `http://127.0.0.1:8000/docs`
+
+Run the background worker in a separate process (or deploy it as a continuously running worker service):
+
+```bash
+python -m backend.app.worker_main
+```
+
+The queue uses encrypted payloads/results, owner-scoped access, worker leases, lease renewal, and bounded retries. An API process alone does not execute background jobs; at least one worker process must be running. For 24/7 operation, deploy the API and worker on an always-on host with persistent storage and process supervision.
 
 Run tests:
 
