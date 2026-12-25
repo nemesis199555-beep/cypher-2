@@ -116,7 +116,10 @@
       document.querySelectorAll(".nav-button").forEach((item) => item.classList.toggle("active", item === button));
       document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== button.dataset.view));
       if (button.dataset.view === "memory-view") loadMemories();
-      if (button.dataset.view === "jobs-view") loadJobs();
+      if (button.dataset.view === "jobs-view") {
+        loadJobs();
+        loadRecurringJobs();
+      }
     });
   });
 
@@ -315,7 +318,10 @@
       setMessage("jobs-message", error.message, true);
     }
   });
-  $("refresh-jobs").addEventListener("click", loadJobs);
+  $("refresh-jobs").addEventListener("click", () => {
+    loadJobs();
+    loadRecurringJobs();
+  });
 
   async function loadJobs() {
     setMessage("jobs-message", "در حال بارگذاری...");
@@ -363,6 +369,90 @@
         list.append(card);
       });
       setMessage("jobs-message", "");
+    } catch (error) {
+      setMessage("jobs-message", error.message, true);
+    }
+  }
+
+  $("recurring-job-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const goal = $("recurring-job-goal").value.trim();
+    const intervalSeconds = Number($("recurring-job-interval").value);
+    if (!goal || !Number.isInteger(intervalSeconds) || intervalSeconds < 60 || intervalSeconds > 31536000) {
+      setMessage("jobs-message", "هدف و فاصله معتبر (۶۰ تا ۳۱۵۳۶۰۰۰ ثانیه) وارد کن.", true);
+      return;
+    }
+    const submit = $("recurring-job-form").querySelector("button[type=submit]");
+    submit.disabled = true;
+    try {
+      await api("/v1/agent/jobs/recurring", {
+        method: "POST",
+        body: JSON.stringify({ goal, interval_seconds: intervalSeconds }),
+      });
+      $("recurring-job-goal").value = "";
+      setMessage("jobs-message", "برنامه تکرارشونده ساخته شد.");
+      await loadRecurringJobs();
+    } catch (error) {
+      setMessage("jobs-message", error.message, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  async function loadRecurringJobs() {
+    const list = $("recurring-job-list");
+    list.replaceChildren();
+    try {
+      const result = await api("/v1/agent/jobs/recurring");
+      if (!result.items.length) return;
+      result.items.forEach((schedule) => {
+        const card = document.createElement("article");
+        card.className = "item-card";
+        const title = document.createElement("strong");
+        title.textContent = schedule.goal;
+        const meta = document.createElement("small");
+        const intervalLabel = schedule.interval_seconds % 86400 === 0
+          ? (schedule.interval_seconds / 86400) + " روز"
+          : schedule.interval_seconds % 3600 === 0
+            ? (schedule.interval_seconds / 3600) + " ساعت"
+            : schedule.interval_seconds + " ثانیه";
+        meta.textContent = "فاصله: " + intervalLabel + " · وضعیت: " +
+          (schedule.enabled ? "فعال" : "مکث‌شده") +
+          " · نوبت بعد: " + new Date(schedule.next_run_at).toLocaleString("fa-IR");
+        card.append(title, meta);
+        const toggle = document.createElement("button");
+        toggle.className = "ghost-button";
+        toggle.type = "button";
+        toggle.textContent = schedule.enabled ? "مکث" : "ادامه";
+        toggle.addEventListener("click", async () => {
+          try {
+            await api("/v1/agent/jobs/recurring/" + encodeURIComponent(schedule.schedule_id), {
+              method: "PATCH",
+              body: JSON.stringify({ enabled: !schedule.enabled }),
+            });
+            await loadRecurringJobs();
+          } catch (error) {
+            setMessage("jobs-message", error.message, true);
+          }
+        });
+        const remove = document.createElement("button");
+        remove.className = "ghost-button";
+        remove.type = "button";
+        remove.textContent = "حذف برنامه";
+        remove.addEventListener("click", async () => {
+          if (!window.confirm("این برنامه تکرارشونده حذف شود؟")) return;
+          try {
+            await api("/v1/agent/jobs/recurring/" + encodeURIComponent(schedule.schedule_id), {
+              method: "DELETE",
+            });
+            await loadRecurringJobs();
+          } catch (error) {
+            setMessage("jobs-message", error.message, true);
+          }
+        });
+        card.append(toggle, remove);
+        list.append(card);
+      });
     } catch (error) {
       setMessage("jobs-message", error.message, true);
     }
