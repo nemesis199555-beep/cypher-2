@@ -1,0 +1,34 @@
+"""Tests for CYPHER Evolution Engine discovery and review journal."""
+import pytest
+from backend.app.evolution_engine import EvolutionEngine, EvolutionJournal
+
+def sample_findings():
+    return [{"title": "Open model research", "url": "https://example.org/research", "content": "A public paper about model evaluation.", "score": 0.91}]
+
+def test_discovery_persists_findings_and_deduplicates_by_owner(tmp_path):
+    journal = EvolutionJournal(str(tmp_path / "evolution.db")); calls = []
+    engine = EvolutionEngine(journal, lambda args: calls.append(args) or sample_findings())
+    first = engine.discover("owner-a", "open source agent evaluation")
+    second = engine.discover("owner-a", "open source agent evaluation")
+    assert first[0]["title"] == "Open model research" and second[0]["url"] == first[0]["url"]
+    assert calls[0]["max_results"] == 5 and len(journal.list_findings("owner-a")) == 1
+    assert journal.list_findings("owner-b") == []
+
+def test_invalid_or_non_https_urls_are_not_saved(tmp_path):
+    journal = EvolutionJournal(str(tmp_path / "evolution.db")); journal.initialize()
+    saved = journal.record_findings("owner-a", [{"title":"bad","url":"http://example.org","content":"no"},{"title":"bad","url":"https://user:pass@example.org/x","content":"no"}])
+    assert saved == []
+
+def test_proposals_require_owner_sources_and_remain_pending(tmp_path):
+    journal = EvolutionJournal(str(tmp_path / "evolution.db")); journal.initialize(); journal.record_findings("owner-a", sample_findings())
+    proposal = journal.create_proposal("owner-a", "Add benchmark runner", "Compare candidate changes in isolation.", ["https://example.org/research"])
+    assert proposal["status"] == "pending_review"
+    assert journal.list_proposals("owner-a")[0]["proposal_id"] == proposal["proposal_id"]
+    assert journal.list_proposals("owner-b") == []
+    with pytest.raises(ValueError, match="owner's research journal"):
+        journal.create_proposal("owner-b", "Bad", "No source ownership.", ["https://example.org/research"])
+
+def test_engine_bounds_queries_and_result_counts(tmp_path):
+    engine = EvolutionEngine(EvolutionJournal(str(tmp_path / "evolution.db")), lambda _args: [])
+    with pytest.raises(ValueError): engine.discover("owner-a", " ")
+    with pytest.raises(ValueError): engine.discover("owner-a", "research", max_results=99)
