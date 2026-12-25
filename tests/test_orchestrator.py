@@ -56,6 +56,8 @@ def test_orchestrator_routes_plan_and_executes_registered_tool():
     assert result.provider == "test-provider"
     assert result.model == "test-model"
     assert result.outcome.status == "succeeded"
+    assert result.evaluation.status == "passed"
+    assert result.evaluation.score == 100
     assert result.outcome.results == {"one": {"message": "hello"}}
     assert runtime.audit_log[0].tool_name == "echo"
 
