@@ -55,7 +55,7 @@ def test_registers_multiple_providers_and_falls_back(monkeypatch):
         return FakeResponse(body)
 
     monkeypatch.setattr(
-        "backend.app.providers.openai_compatible.urlopen", fake_urlopen
+        "backend.app.providers.openai_compatible.safe_urlopen", fake_urlopen
     )
     router = build_model_router_from_env(values)
     result = router.route(ModelRequest(task="general", prompt="hello"))
@@ -102,7 +102,7 @@ def test_provider_registry_supports_native_anthropic_protocol(monkeypatch):
             json.dumps({"content": [{"type": "text", "text": "native Claude"}]}).encode()
         )
 
-    monkeypatch.setattr("backend.app.providers.anthropic.urlopen", fake_urlopen)
+    monkeypatch.setattr("backend.app.providers.anthropic.safe_urlopen", fake_urlopen)
     router = build_model_router_from_env(values)
     result = router.route(ModelRequest(task="general", prompt="hello"))
 
