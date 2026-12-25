@@ -26,7 +26,16 @@ def build_worker() -> JobWorker:
         goal = job.payload.get("goal")
         if not isinstance(goal, str):
             raise ValueError("Agent job payload is invalid.")
-        return run_agent_goal(job.owner_id, goal, database_path)
+        def persist_checkpoint(snapshot):
+            queue.save_checkpoint(job.job_id, worker_id, snapshot)
+
+        return run_agent_goal(
+            job.owner_id,
+            goal,
+            database_path,
+            resume_from=job.checkpoint,
+            checkpoint_callback=persist_checkpoint,
+        )
 
     return JobWorker(
         queue=queue,
