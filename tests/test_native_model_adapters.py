@@ -113,3 +113,69 @@ def test_native_adapters_reject_unsafe_configuration(adapter_type, base_url, mod
 
     with pytest.raises(ProviderConfigurationError):
         adapter_type(base_url=base_url, model=model, api_key_env="API_KEY")
+
+
+def test_anthropic_adapter_preserves_multi_turn_history(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_TEST_KEY", "secret")
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["body"] = json.loads(request.data.decode())
+        return FakeResponse(
+            json.dumps({"content": [{"type": "text", "text": "answer"}]}).encode()
+        )
+
+    monkeypatch.setattr("backend.app.providers.anthropic.urlopen", fake_urlopen)
+    adapter = AnthropicMessagesAdapter(
+        base_url="https://api.anthropic.com",
+        model="claude-test",
+        api_key_env="ANTHROPIC_TEST_KEY",
+    )
+    adapter(
+        ModelRequest(
+            task="general",
+            prompt="What was my first question?",
+            history=(
+                {"role": "user", "content": "My first question"},
+                {"role": "assistant", "content": "You asked about history"},
+            ),
+        )
+    )
+    assert captured["body"]["messages"] == [
+        {"role": "user", "content": "My first question"},
+        {"role": "assistant", "content": "You asked about history"},
+        {"role": "user", "content": "What was my first question?"},
+    ]
+
+
+def test_gemini_adapter_maps_assistant_history_to_model_role(monkeypatch):
+    monkeypatch.setenv("GEMINI_TEST_KEY", "secret")
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["body"] = json.loads(request.data.decode())
+        return FakeResponse(
+            json.dumps({"candidates": [{"content": {"parts": [{"text": "answer"}]}}]}).encode()
+        )
+
+    monkeypatch.setattr("backend.app.providers.gemini.urlopen", fake_urlopen)
+    adapter = GeminiGenerateContentAdapter(
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        model="gemini-test",
+        api_key_env="GEMINI_TEST_KEY",
+    )
+    adapter(
+        ModelRequest(
+            task="general",
+            prompt="Continue",
+            history=(
+                {"role": "user", "content": "Hello"},
+                {"role": "assistant", "content": "Hi"},
+            ),
+        )
+    )
+    assert captured["body"]["contents"] == [
+        {"role": "user", "parts": [{"text": "Hello"}]},
+        {"role": "model", "parts": [{"text": "Hi"}]},
+        {"role": "user", "parts": [{"text": "Continue"}]},
+    ]
