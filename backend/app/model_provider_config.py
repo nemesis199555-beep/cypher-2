@@ -28,7 +28,7 @@ def build_model_router_from_env(
       CYPHER_MODEL_<ID>_BASE_URL
       CYPHER_MODEL_<ID>_NAME
       CYPHER_MODEL_<ID>_API_KEY_ENV
-      CYPHER_MODEL_<ID>_PROTOCOL (openai-compatible, anthropic, or gemini)
+      CYPHER_MODEL_<ID>_PROTOCOL (openai-compatible, local-openai-compatible, anthropic, or gemini)
       CYPHER_MODEL_<ID>_CAPABILITIES (optional, comma-separated)
       CYPHER_MODEL_<ID>_PRIORITY (optional integer)
 
@@ -75,18 +75,20 @@ def build_model_router_from_env(
         protocol = values.get(prefix + "PROTOCOL", "openai-compatible").strip().lower()
         adapter_types = {
             "openai-compatible": OpenAICompatibleAdapter,
+            "local-openai-compatible": OpenAICompatibleAdapter,
             "anthropic": AnthropicMessagesAdapter,
             "gemini": GeminiGenerateContentAdapter,
         }
         adapter_type = adapter_types.get(protocol)
         if adapter_type is None:
             raise ModelProviderConfigError(
-                f"{prefix}PROTOCOL must be openai-compatible, anthropic, or gemini."
+                f"{prefix}PROTOCOL must be openai-compatible, local-openai-compatible, anthropic, or gemini."
             )
         adapter = adapter_type(
             base_url=base_url,
             model=model_name,
-            api_key_env=api_key_env,
+            api_key_env=None if protocol == "local-openai-compatible" and not api_key_env else api_key_env,
+            **({"allow_local_http": True} if protocol == "local-openai-compatible" else {}),
         )
         router.register(
             ModelSpec(
