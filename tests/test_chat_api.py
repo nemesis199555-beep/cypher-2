@@ -23,7 +23,7 @@ class FakeResponse:
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(tmp_path, monkeypatch):
     app = FastAPI()
 
     def current_user(x_owner: str | None = Header(default=None)) -> str:
@@ -31,7 +31,16 @@ def client(monkeypatch):
             raise HTTPException(status_code=401, detail="Authentication required.")
         return x_owner
 
-    app.include_router(create_chat_router(current_user_dependency=current_user))
+    monkeypatch.setenv(
+        "CYPHER_MEMORY_KEY",
+        __import__("base64").urlsafe_b64encode(b"h" * 32).decode(),
+    )
+    app.include_router(
+        create_chat_router(
+            current_user_dependency=current_user,
+            database_path=str(tmp_path / "chat.sqlite3"),
+        )
+    )
     return TestClient(app)
 
 
