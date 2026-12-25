@@ -310,3 +310,82 @@ def test_orchestrator_restores_completed_steps_and_persists_new_checkpoints():
     assert calls == ["second"]
     assert len(saved) == 1
     assert saved[0]["second"].status == "succeeded"
+
+
+def test_orchestrator_resumes_from_immutable_plan_snapshot_without_replanning():
+    goal = "Resume the exact saved plan"
+    calls = []
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    runtime.register(ToolSpec("first", "read", lambda _args: calls.append("first") or "new-first"))
+    runtime.register(ToolSpec("second", "read", lambda _args: calls.append("second") or "new-second"))
+    # This router deliberately has no planning-capable model: a stored plan must be sufficient.
+    router = ModelRouter()
+    orchestrator = AgentOrchestrator(
+        model_router=router, planner=TaskPlanner(), runtime=runtime
+    )
+    saved_plan = {
+        "goal": goal,
+        "steps": [
+            {
+                "step_id": "first",
+                "description": "First saved step",
+                "tool_name": "first",
+                "arguments": {},
+                "depends_on": [],
+            },
+            {
+                "step_id": "second",
+                "description": "Second saved step",
+                "tool_name": "second",
+                "arguments": {},
+                "depends_on": ["first"],
+            },
+        ],
+    }
+    saved_outcome = StepOutcome(
+        step_id="first", status="succeeded", result="persisted-first"
+    )
+    checkpoints = []
+
+    result = orchestrator.run(
+        goal,
+        plan_snapshot=saved_plan,
+        resume_from={"first": saved_outcome},
+        durable_checkpoint_callback=checkpoints.append,
+    )
+
+    assert result.provider == "checkpoint"
+    assert result.model == "stored-plan"
+    assert result.outcome.results == {
+        "first": "persisted-first",
+        "second": "new-second",
+    }
+    assert calls == ["second"]
+    assert checkpoints[0]["schema_version"] == 1
+    assert checkpoints[0]["plan"] == saved_plan
+    assert checkpoints[0]["outcomes"]["first"]["result"] == "persisted-first"
+
+
+def test_orchestrator_rejects_stored_plan_with_goal_mismatch():
+    goal = "Requested goal"
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    runtime.register(ToolSpec("echo", "read", lambda _args: "ok"))
+    orchestrator = AgentOrchestrator(
+        model_router=ModelRouter(), planner=TaskPlanner(), runtime=runtime
+    )
+    with pytest.raises(PlanGenerationError, match="goal does not match"):
+        orchestrator.run(
+            goal,
+            plan_snapshot={
+                "goal": "Different goal",
+                "steps": [
+                    {
+                        "step_id": "one",
+                        "description": "Echo",
+                        "tool_name": "echo",
+                        "arguments": {},
+                        "depends_on": [],
+                    }
+                ],
+            },
+        )
