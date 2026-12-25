@@ -3,7 +3,9 @@ import json
 import os
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from .http import safe_urlopen
 
 from ..model_router import ModelRequest
 from .openai_compatible import ProviderConfigurationError
@@ -75,7 +77,7 @@ class AnthropicMessagesAdapter:
             method="POST",
         )
         try:
-            with urlopen(http_request, timeout=self._timeout_seconds) as response:
+            with safe_urlopen(http_request, timeout=self._timeout_seconds) as response:
                 raw = response.read(self._max_response_bytes + 1)
         except HTTPError as exc:
             raise RuntimeError(f"Anthropic returned HTTP {exc.code}.") from None
