@@ -56,6 +56,7 @@ class OpenAICompatibleAdapter:
         messages = []
         if request.system_prompt:
             messages.append({"role": "system", "content": request.system_prompt})
+        messages.extend(dict(message) for message in request.history)
         messages.append({"role": "user", "content": request.prompt})
 
         payload = {
