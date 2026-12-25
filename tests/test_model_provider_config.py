@@ -74,7 +74,7 @@ def test_invalid_or_duplicate_provider_ids_are_rejected():
 
 
 def test_missing_provider_configuration_is_rejected():
-    with pytest.raises(ModelProviderConfigError, match="BASE_URL, NAME, and API_KEY_ENV"):
+    with pytest.raises(ModelProviderConfigError, match="BASE_URL and NAME are required"):
         build_model_router_from_env({"CYPHER_MODEL_PROVIDERS": "PRIMARY"})
 
 
