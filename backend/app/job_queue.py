@@ -208,26 +208,34 @@ class EncryptedJobQueue:
     def complete(self, job_id: str, worker_id: str, result: Any) -> JobRecord:
         result_bytes = self._json_bytes(result, self.MAX_RESULT_BYTES, "result")
         with self._connect() as db:
-            row = db.execute(
-                "SELECT owner_id, status, lease_owner FROM agent_jobs WHERE job_id = ?",
-                (job_id,),
-            ).fetchone()
-            self._assert_worker_owns(row, worker_id)
-            nonce = os.urandom(12)
-            ciphertext = self._cipher.encrypt(
-                nonce, result_bytes, self._aad(row["owner_id"], job_id, "result")
-            )
-            now = datetime.now(timezone.utc).isoformat()
-            db.execute(
-                """
-                UPDATE agent_jobs SET status = 'succeeded', updated_at = ?,
-                    lease_owner = NULL, lease_expires_at = NULL,
-                    result_nonce = ?, result_ciphertext = ?, error_type = NULL
-                WHERE job_id = ?
-                """,
-                (now, nonce, ciphertext, job_id),
-            )
-            owner_id = row["owner_id"]
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT owner_id, status, lease_owner FROM agent_jobs WHERE job_id = ?",
+                    (job_id,),
+                ).fetchone()
+                self._assert_worker_owns(row, worker_id)
+                nonce = os.urandom(12)
+                ciphertext = self._cipher.encrypt(
+                    nonce, result_bytes, self._aad(row["owner_id"], job_id, "result")
+                )
+                now = datetime.now(timezone.utc).isoformat()
+                cursor = db.execute(
+                    """
+                    UPDATE agent_jobs SET status = 'succeeded', updated_at = ?,
+                        lease_owner = NULL, lease_expires_at = NULL,
+                        result_nonce = ?, result_ciphertext = ?, error_type = NULL
+                    WHERE job_id = ? AND status = 'running' AND lease_owner = ?
+                    """,
+                    (now, nonce, ciphertext, job_id, worker_id),
+                )
+                if cursor.rowcount != 1:
+                    raise JobQueueError("Worker lease was lost before job completion.")
+                owner_id = row["owner_id"]
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
         return self.get(owner_id, job_id)  # type: ignore[return-value]
 
     def fail(
@@ -242,27 +250,35 @@ class EncryptedJobQueue:
         if not 0 <= retry_delay_seconds <= 86_400:
             raise ValueError("retry_delay_seconds must be between 0 and 86400.")
         with self._connect() as db:
-            row = db.execute(
-                "SELECT owner_id, status, lease_owner, attempts, max_attempts "
-                "FROM agent_jobs WHERE job_id = ?",
-                (job_id,),
-            ).fetchone()
-            self._assert_worker_owns(row, worker_id)
-            now = datetime.now(timezone.utc)
-            retry = row["attempts"] < row["max_attempts"]
-            status = "queued" if retry else "failed"
-            available_at = (
-                now + timedelta(seconds=retry_delay_seconds)
-            ).isoformat()
-            db.execute(
-                """
-                UPDATE agent_jobs SET status = ?, updated_at = ?, available_at = ?,
-                    lease_owner = NULL, lease_expires_at = NULL, error_type = ?
-                WHERE job_id = ?
-                """,
-                (status, now.isoformat(), available_at, error_type, job_id),
-            )
-            owner_id = row["owner_id"]
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT owner_id, status, lease_owner, attempts, max_attempts "
+                    "FROM agent_jobs WHERE job_id = ?",
+                    (job_id,),
+                ).fetchone()
+                self._assert_worker_owns(row, worker_id)
+                now = datetime.now(timezone.utc)
+                retry = row["attempts"] < row["max_attempts"]
+                status = "queued" if retry else "failed"
+                available_at = (
+                    now + timedelta(seconds=retry_delay_seconds)
+                ).isoformat()
+                cursor = db.execute(
+                    """
+                    UPDATE agent_jobs SET status = ?, updated_at = ?, available_at = ?,
+                        lease_owner = NULL, lease_expires_at = NULL, error_type = ?
+                    WHERE job_id = ? AND status = 'running' AND lease_owner = ?
+                    """,
+                    (status, now.isoformat(), available_at, error_type, job_id, worker_id),
+                )
+                if cursor.rowcount != 1:
+                    raise JobQueueError("Worker lease was lost before failure update.")
+                owner_id = row["owner_id"]
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
         return self.get(owner_id, job_id)  # type: ignore[return-value]
 
     def get(self, owner_id: str, job_id: str) -> JobRecord | None:
