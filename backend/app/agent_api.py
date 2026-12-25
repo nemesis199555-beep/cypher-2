@@ -108,6 +108,22 @@ def run_agent_goal(
             )
         )
 
+    if os.getenv("TAVILY_API_KEY"):
+        from .evolution_engine import EvolutionEngine, EvolutionJournal
+        evolution_journal = EvolutionJournal(database_path)
+        evolution_engine = EvolutionEngine(evolution_journal, TavilySearchAdapter())
+        runtime.register(ToolSpec(
+            name="evolution.discover", capability="evolution.research",
+            handler=lambda args: evolution_engine.discover(owner_id, args["query"], args.get("max_results", 5)),
+            description="Discover public AI research and open-source projects; findings are untrusted evidence and this tool never changes code.",
+            input_schema={"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":1500},"max_results":{"type":"integer","minimum":1,"maximum":8}},"required":["query"],"additionalProperties":False},
+        ))
+        runtime.register(ToolSpec(
+            name="evolution.journal", capability="evolution.read",
+            handler=lambda args: {"findings":evolution_journal.list_findings(owner_id,args.get("limit",20)),"proposals":evolution_journal.list_proposals(owner_id,args.get("limit",20))},
+            description="Read this owner's evolution findings and review-only proposals.",
+            input_schema={"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100}},"additionalProperties":False},
+        ))
     runtime.register(
         ToolSpec(
             name="memory.save",
