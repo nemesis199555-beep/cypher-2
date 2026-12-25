@@ -135,3 +135,65 @@ def test_scheduled_job_rejects_times_beyond_one_year(client):
         json={"goal": "too far", "run_at": run_at},
     )
     assert response.status_code == 422
+
+
+def test_recurring_schedule_api_create_list_pause_resume_delete(client):
+    created = client.post(
+        "/v1/agent/jobs/recurring",
+        headers={"X-Owner": "owner-a"},
+        json={"goal": "daily research", "interval_seconds": 86400, "max_attempts": 2},
+    )
+    assert created.status_code == 201
+    schedule_id = created.json()["schedule_id"]
+    assert created.json()["enabled"] is True
+    assert created.json()["goal"] == "daily research"
+
+    listed = client.get(
+        "/v1/agent/jobs/recurring", headers={"X-Owner": "owner-a"}
+    )
+    assert listed.status_code == 200
+    assert listed.json()["items"][0]["schedule_id"] == schedule_id
+
+    paused = client.patch(
+        f"/v1/agent/jobs/recurring/{schedule_id}",
+        headers={"X-Owner": "owner-a"},
+        json={"enabled": False},
+    )
+    assert paused.status_code == 200
+    assert paused.json()["enabled"] is False
+
+    resumed = client.patch(
+        f"/v1/agent/jobs/recurring/{schedule_id}",
+        headers={"X-Owner": "owner-a"},
+        json={"enabled": True},
+    )
+    assert resumed.status_code == 200
+    assert resumed.json()["enabled"] is True
+
+    deleted = client.delete(
+        f"/v1/agent/jobs/recurring/{schedule_id}",
+        headers={"X-Owner": "owner-a"},
+    )
+    assert deleted.status_code == 204
+
+
+def test_recurring_schedule_api_validates_interval_and_owner_scope(client):
+    response = client.post(
+        "/v1/agent/jobs/recurring",
+        headers={"X-Owner": "owner-a"},
+        json={"goal": "bad interval", "interval_seconds": 10},
+    )
+    assert response.status_code == 422
+
+    created = client.post(
+        "/v1/agent/jobs/recurring",
+        headers={"X-Owner": "owner-a"},
+        json={"goal": "private", "interval_seconds": 3600},
+    )
+    schedule_id = created.json()["schedule_id"]
+    hidden = client.patch(
+        f"/v1/agent/jobs/recurring/{schedule_id}",
+        headers={"X-Owner": "owner-b"},
+        json={"enabled": False},
+    )
+    assert hidden.status_code == 404
