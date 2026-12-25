@@ -16,12 +16,6 @@ from .memory_api import create_memory_router
 settings = load_settings()
 app = FastAPI(title="CYPHER API", version="0.1.0")
 
-app.include_router(
-    create_memory_router(
-        current_user_dependency=bearer_user_id,
-        database_path=settings.database_path,
-    )
-)
 
 
 def connect_db() -> sqlite3.Connection:
@@ -83,6 +77,14 @@ def bearer_user_id(authorization: Annotated[str | None, Header()] = None) -> str
             detail="Invalid or expired access token.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+app.include_router(
+    create_memory_router(
+        current_user_dependency=bearer_user_id,
+        database_path=settings.database_path,
+    )
+)
 
 
 @app.get("/health")
