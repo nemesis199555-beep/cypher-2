@@ -11,6 +11,7 @@ from .memory_store import EncryptedMemoryStore, MemoryConfigurationError
 from .model_provider_config import ModelProviderConfigError, build_model_router_from_env
 from .orchestrator import AgentOrchestrator, PlanGenerationError
 from .planner import TaskPlanner
+from .providers.openai_compatible import ProviderConfigurationError
 
 
 class AgentRunRequest(BaseModel):
@@ -157,7 +158,7 @@ def create_agent_router(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="No configured model supports agent planning.",
             ) from None
-        except (ModelProviderConfigError, ValueError):
+        except (ModelProviderConfigError, ProviderConfigurationError, ValueError):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Agent configuration is invalid.",
