@@ -169,3 +169,19 @@ def test_pwa_is_served_from_api_origin(client):
     script = client.get("/app.js")
     assert script.status_code == 200
     assert "v1/agent/run" in script.text
+
+def test_login_rate_limit_blocks_repeated_failures(client):
+    credentials = {"email": "limit@example.com", "password": "a-strong-password-123"}
+    assert client.post("/v1/auth/register", json=credentials).status_code == 201
+
+    for _ in range(10):
+        response = client.post(
+            "/v1/auth/login",
+            json={"email": credentials["email"], "password": "wrong-password-123"},
+        )
+        assert response.status_code == 401
+
+    blocked = client.post("/v1/auth/login", json=credentials)
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+
