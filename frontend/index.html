@@ -122,6 +122,9 @@
             <form id="job-form" class="stack-form compact-form">
               <label for="job-goal">ثبت مأموریت برای اجرا در پس‌زمینه</label>
               <textarea id="job-goal" rows="3" maxlength="4000" required placeholder="هدف را بنویس..."></textarea>
+              <label for="job-run-at">زمان اجرا (اختیاری؛ خالی بماند یعنی اجرا در اولین فرصت)</label>
+              <input id="job-run-at" type="datetime-local">
+              <small class="subtle">زمان بر اساس منطقه زمانی دستگاه ثبت می‌شود. حداکثر تا یک سال آینده.</small>
               <button class="primary-button" type="submit">ثبت کار</button>
             </form>
             <div id="job-list" class="item-list" aria-live="polite"></div>
