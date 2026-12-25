@@ -101,6 +101,8 @@ def test_agent_saves_and_searches_owner_memory(client, monkeypatch):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "succeeded"
+    assert data["evaluation"]["status"] == "passed"
+    assert data["evaluation"]["score"] == 100
     assert data["steps"][1]["result"][0]["content"] == "Project codename is CYPHER"
 
 
