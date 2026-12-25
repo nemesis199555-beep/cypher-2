@@ -69,13 +69,15 @@ class ModelRuntimeManager:
             or parsed.path not in ("", "/v1", "/v1/")
         ):
             raise RuntimeConfigurationError("Runtime endpoints must be plain HTTP loopback URLs ending at /v1.")
+        # Accept numeric loopback addresses only. Hostnames such as
+        # "localhost" require name resolution and can be redirected by a
+        # compromised hosts/DNS configuration; numeric IPs avoid that ambiguity.
         host = parsed.hostname.lower()
-        if host != "localhost":
-            try:
-                if not ipaddress_is_loopback(host):
-                    raise RuntimeConfigurationError("Runtime endpoint must use a loopback address.")
-            except ValueError:
-                raise RuntimeConfigurationError("Runtime endpoint host is invalid.") from None
+        try:
+            if not ipaddress_is_loopback(host):
+                raise RuntimeConfigurationError("Runtime endpoint must use a numeric loopback address.")
+        except ValueError:
+            raise RuntimeConfigurationError("Runtime endpoint host must be a numeric loopback IP.") from None
         if port is not None and not 1 <= port <= 65535:
             raise RuntimeConfigurationError("Runtime endpoint port is invalid.")
         path = "/v1"
