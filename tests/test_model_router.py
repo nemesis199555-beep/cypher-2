@@ -42,12 +42,33 @@ def test_capability_filter_and_disabled_models():
         router.route(ModelRequest(task="coding", prompt="Write code"))
 
 
-def test_all_provider_failures_are_reported():
+def test_all_provider_failures_are_reported_without_exception_details():
     router = ModelRouter()
-    router.register(ModelSpec("provider", "bad", frozenset({"general"}), lambda _r: "  "))
-    with pytest.raises(RuntimeError, match="All eligible model providers failed"):
+
+    def leaks_sensitive_text(_request):
+        raise RuntimeError("private prompt and API key must not appear")
+
+    router.register(ModelSpec("provider", "bad", frozenset({"general"}), leaks_sensitive_text))
+    with pytest.raises(RuntimeError, match="All eligible model providers failed") as error:
         router.route(ModelRequest(task="general", prompt="Hello"))
+
     assert router.audit_log[0].status == "failed"
+    assert router.audit_log[0].error == "RuntimeError"
+    assert "private prompt" not in str(error.value)
+    assert "API key" not in str(error.value)
+
+
+def test_duplicate_registration_is_rejected_and_replace_is_explicit():
+    router = ModelRouter()
+    original = ModelSpec("provider", "model", frozenset({"general"}), lambda _r: "old")
+    replacement = ModelSpec("provider", "model", frozenset({"general"}), lambda _r: "new")
+    router.register(original)
+
+    with pytest.raises(ValueError):
+        router.register(replacement)
+
+    router.replace(replacement)
+    assert router.route(ModelRequest(task="general", prompt="Hi")).content == "new"
 
 
 def test_invalid_requests_and_model_specs_are_rejected():
@@ -55,4 +76,8 @@ def test_invalid_requests_and_model_specs_are_rejected():
     with pytest.raises(ValueError):
         router.route(ModelRequest(task="", prompt="Hello"))
     with pytest.raises(ValueError):
+        router.route(ModelRequest(task="general", prompt=" "))
+    with pytest.raises(ValueError):
         router.register(ModelSpec("provider", "model", frozenset(), lambda _r: "ok"))
+    with pytest.raises(ValueError):
+        router.register(ModelSpec("provider name", "model", frozenset({"general"}), lambda _r: "ok"))
