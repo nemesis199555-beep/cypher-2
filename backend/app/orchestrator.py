@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from .agent_runtime import AgentRuntime
 from .model_router import ModelRequest, ModelRouter
-from .planner import Plan, PlanOutcome, PlanStep, TaskPlanner
+from .planner import Plan, PlanOutcome, PlanStep, StepOutcome, TaskPlanner
 from .self_evaluator import EvaluationReport, SelfEvaluator
 
 
@@ -66,7 +66,13 @@ class AgentOrchestrator:
         self._runtime = runtime
         self._synthesize = synthesize
 
-    def run(self, goal: str) -> OrchestrationResult:
+    def run(
+        self,
+        goal: str,
+        *,
+        resume_from: Mapping[str, StepOutcome] | None = None,
+        checkpoint_callback: Callable[[Mapping[str, StepOutcome]], None] | None = None,
+    ) -> OrchestrationResult:
         if not isinstance(goal, str) or not goal.strip():
             raise ValueError("A non-empty goal is required.")
 
@@ -109,7 +115,12 @@ class AgentOrchestrator:
             )
             return execution.result
 
-        outcome = self._planner.execute(plan, execute_step)
+        outcome = self._planner.execute(
+            plan,
+            execute_step,
+            resume_from=resume_from,
+            checkpoint_callback=checkpoint_callback,
+        )
         evaluation = SelfEvaluator().evaluate(plan, outcome)
         final_response = None
         synthesis_provider = None
