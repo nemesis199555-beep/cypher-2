@@ -102,12 +102,13 @@ class EvolutionJournal:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise ValueError("limit must be 1 to 100.")
         with closing(self._connect()) as db:
+            total_runs = db.execute("SELECT COUNT(*) FROM learning_evaluations WHERE owner_id=?", (owner_id,)).fetchone()[0]
             rows = db.execute("SELECT status, score, warning_codes, created_at FROM learning_evaluations WHERE owner_id=? ORDER BY created_at DESC LIMIT ?",
                               (owner_id, limit)).fetchall()
         if not rows:
-            return {"total_runs": 0, "average_score": None, "recent_average_score": None,
+            return {"total_runs": total_runs, "analyzed_runs": 0, "average_score": None, "recent_average_score": None,
                     "status_counts": {"passed": 0, "partial": 0, "failed": 0},
-                    "recurring_warnings": [], "last_run_at": None}
+                    "recurring_warnings": [], "recommended_actions": [], "last_run_at": None}
         scores = [row["score"] for row in rows]
         status_counts = {key: sum(row["status"] == key for row in rows) for key in ("passed", "partial", "failed")}
         warning_counts = {}
@@ -115,12 +116,20 @@ class EvolutionJournal:
             for code in json.loads(row["warning_codes"]):
                 warning_counts[code] = warning_counts.get(code, 0) + 1
         recurring = sorted(warning_counts.items(), key=lambda item: (-item[1], item[0]))
+        action_map = {
+            "step_failed": "Review provider and tool error categories; add bounded retries only for transient failures.",
+            "step_blocked": "Inspect dependency chains and split long plans into smaller independently verifiable steps.",
+            "empty_research": "Improve research query specificity and verify search-provider configuration before synthesis.",
+            "empty_text": "Require non-empty tool outputs and add a focused recovery step before final synthesis.",
+        }
+        actions = [action_map[code] for code, count in recurring if count >= 2]
         recent_count = min(5, len(scores))
-        return {"total_runs": len(rows),
+        return {"total_runs": total_runs, "analyzed_runs": len(rows),
                 "average_score": round(sum(scores) / len(scores), 2),
                 "recent_average_score": round(sum(scores[:recent_count]) / recent_count, 2),
                 "status_counts": status_counts,
                 "recurring_warnings": [{"code": code, "count": count} for code, count in recurring],
+                "recommended_actions": actions,
                 "last_run_at": rows[0]["created_at"]}
 
     def _connect(self) -> sqlite3.Connection:
