@@ -59,7 +59,7 @@ python -m pytest -q
 
 `OpenAICompatibleAdapter` accepts an HTTPS base URL, a model name, and the name of an environment variable containing the provider API key. The key itself is read at request time and is not stored in the repository.
 
-`ModelRouter` supports multiple registered adapters and falls back to the next eligible model when one fails. Provider registration and deployment-specific secrets still need to be configured by the deployment owner. A compatible endpoint is not automatically equivalent to a provider's full native API.
+`build_model_router_from_env()` registers one or more providers from the `CYPHER_MODEL_PROVIDERS` environment setting. Each provider has its own HTTPS base URL, model name, API-key environment-variable name, capability list, and priority. The router falls back to the next eligible provider when one fails. Keep the actual API-key values in deployment secrets; never put them in `.env.example` or source control. A compatible endpoint is not automatically equivalent to a provider's full native API.
 
 ## Current limitations
 
