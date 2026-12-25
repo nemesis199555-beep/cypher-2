@@ -34,10 +34,12 @@ def client(tmp_path, monkeypatch):
             raise HTTPException(status_code=401, detail="Authentication required.")
         return x_owner
 
+    database_path = str(tmp_path / "agent.sqlite3")
+    app.state.database_path = database_path
     app.include_router(
         create_agent_router(
             current_user_dependency=current_user,
-            database_path=str(tmp_path / "agent.sqlite3"),
+            database_path=database_path,
         )
     )
     return TestClient(app)
@@ -109,12 +111,19 @@ def test_agent_memory_tools_are_owner_scoped(client, monkeypatch):
         plan(goal, [step("search", "memory.search", {"query": "secret"})]),
         capabilities="memory.read",
     )
-    store = EncryptedMemoryStore(str(client.app.routes[-1].endpoint.__globals__.get("database_path", ""))) if False else None
+    store = EncryptedMemoryStore(client.app.state.database_path)
+    store.add("owner-a", "secret memory for owner A")
     response = client.post(
         "/v1/agent/run", headers={"X-Owner": "owner-b"}, json={"goal": goal}
     )
     assert response.status_code == 200
     assert response.json()["steps"][0]["result"] == []
+    owner_a = client.post(
+        "/v1/agent/run",
+        headers={"X-Owner": "owner-a"},
+        json={"goal": goal},
+    )
+    assert owner_a.json()["steps"][0]["result"][0]["content"] == "secret memory for owner A"
 
 
 def test_agent_rejects_ungranted_memory_write(client, monkeypatch):
