@@ -12,6 +12,7 @@ import time
 
 WINDOW_SECONDS = 15 * 60
 MAX_IP_FAILURES = 30
+MAX_ACCOUNT_FAILURES = 20
 MAX_ACCOUNT_IP_FAILURES = 10
 
 
@@ -35,6 +36,7 @@ def _key(secret: str, value: str) -> str:
 def _buckets(email: str, client_ip: str, secret: str) -> tuple[tuple[str, int], ...]:
     return (
         (_key(secret, "ip:" + client_ip), MAX_IP_FAILURES),
+        (_key(secret, "account:" + email), MAX_ACCOUNT_FAILURES),
         (_key(secret, "account-ip:" + email + ":" + client_ip), MAX_ACCOUNT_IP_FAILURES),
     )
 
