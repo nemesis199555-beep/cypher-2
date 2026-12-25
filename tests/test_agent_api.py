@@ -111,6 +111,12 @@ def test_agent_saves_and_searches_owner_memory(client, monkeypatch):
     assert data["evaluation"]["score"] == 100
     assert data["final_response"] == "Synthesized answer grounded in tool results."
     assert data["steps"][1]["result"][0]["content"] == "Project codename is CYPHER"
+    from backend.app.evolution_engine import EvolutionJournal
+    learning = EvolutionJournal(client.app.state.database_path).learning_summary("owner-a")
+    assert learning["total_runs"] == 1
+    assert learning["average_score"] == 100
+    assert learning["status_counts"]["passed"] == 1
+    assert EvolutionJournal(client.app.state.database_path).learning_summary("owner-b")["total_runs"] == 0
 
 
 def test_agent_memory_tools_are_owner_scoped(client, monkeypatch):
