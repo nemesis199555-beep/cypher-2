@@ -8,6 +8,14 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
 
+MAX_TASK_CHARS = 100
+MAX_PROMPT_CHARS = 50_000
+MAX_SYSTEM_PROMPT_CHARS = 10_000
+MAX_TOTAL_INPUT_CHARS = 100_000
+MAX_HISTORY_MESSAGES = 40
+MAX_HISTORY_MESSAGE_CHARS = 20_000
+
+
 @dataclass(frozen=True)
 class ModelRequest:
     task: str
@@ -87,11 +95,27 @@ class ModelRouter:
         )
 
     def route(self, request: ModelRequest) -> ModelResult:
-        if not isinstance(request.task, str) or not request.task.strip():
-            raise ValueError("Task is required.")
-        if not isinstance(request.prompt, str) or not request.prompt.strip():
-            raise ValueError("Prompt is required.")
-        if not isinstance(request.history, tuple) or len(request.history) > 40:
+        if (
+            not isinstance(request.task, str)
+            or not request.task.strip()
+            or len(request.task) > MAX_TASK_CHARS
+        ):
+            raise ValueError("Task must be a non-empty string within the configured size limit.")
+        if (
+            not isinstance(request.prompt, str)
+            or not request.prompt.strip()
+            or len(request.prompt) > MAX_PROMPT_CHARS
+        ):
+            raise ValueError("Prompt must be a non-empty string within the configured size limit.")
+        if (
+            not isinstance(request.system_prompt, str)
+            or len(request.system_prompt) > MAX_SYSTEM_PROMPT_CHARS
+        ):
+            raise ValueError("System prompt must be text within the configured size limit.")
+        if (
+            not isinstance(request.history, tuple)
+            or len(request.history) > MAX_HISTORY_MESSAGES
+        ):
             raise ValueError("Conversation history must be a tuple of at most 40 messages.")
         for message in request.history:
             if (
@@ -100,9 +124,18 @@ class ModelRouter:
                 or message["role"] not in {"user", "assistant"}
                 or not isinstance(message["content"], str)
                 or not message["content"].strip()
-                or len(message["content"]) > 20_000
+                or len(message["content"]) > MAX_HISTORY_MESSAGE_CHARS
             ):
                 raise ValueError("Conversation history contains an invalid message.")
+
+        total_input_chars = (
+            len(request.task)
+            + len(request.prompt)
+            + len(request.system_prompt)
+            + sum(len(message["content"]) for message in request.history)
+        )
+        if total_input_chars > MAX_TOTAL_INPUT_CHARS:
+            raise ValueError("Combined model input exceeds the configured size limit.")
 
         candidates = sorted(
             (
