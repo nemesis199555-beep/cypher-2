@@ -237,3 +237,36 @@ def test_agent_can_discover_and_propose_review_only_evolution(client, monkeypatc
     assert data["status"] == "succeeded"
     assert data["steps"][1]["result"]["status"] == "pending_review"
     assert data["steps"][1]["result"]["source_urls"] == ["https://example.test/benchmark"]
+
+def test_agent_can_read_and_update_owner_learning_preferences(client, monkeypatch):
+    goal = "Update my learning preferences and read them back"
+    configure_model(
+        monkeypatch,
+        plan(goal, [
+            step("update", "owner.preferences.update", {"preferences": {"response_style": "direct", "learning_goals": ["independent AI architecture"], "autonomy_level": "high"}, "expected_revision": 0}),
+            step("read", "owner.preferences.get", {}, ["update"]),
+        ]),
+        capabilities="memory.read,owner.preferences.read,owner.preferences.write",
+    )
+    response = client.post("/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": goal})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "succeeded"
+    assert data["steps"][0]["result"]["revision"] == 1
+    assert data["steps"][1]["result"]["preferences"]["response_style"] == "direct"
+    assert data["steps"][1]["result"]["preferences"]["autonomy_level"] == "high"
+
+def test_agent_preferences_are_owner_scoped_and_write_permission_is_required(client, monkeypatch):
+    from backend.app.owner_preferences import OwnerPreferenceStore
+    store = OwnerPreferenceStore(client.app.state.database_path)
+    store.update("owner-a", {"response_style": "private preference"})
+    goal = "Read saved preferences"
+    configure_model(monkeypatch, plan(goal, [step("read", "owner.preferences.get", {})]), capabilities="owner.preferences.read")
+    owner_b = client.post("/v1/agent/run", headers={"X-Owner": "owner-b"}, json={"goal": goal})
+    assert owner_b.status_code == 200
+    assert owner_b.json()["steps"][0]["result"]["preferences"] == {}
+    update_goal = "Try to change preferences without write permission"
+    configure_model(monkeypatch, plan(update_goal, [step("update", "owner.preferences.update", {"preferences": {"response_style": "not allowed"}})]), capabilities="owner.preferences.read")
+    denied = client.post("/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": update_goal})
+    assert denied.status_code == 200
+    assert denied.json()["steps"][0]["error_type"] == "PermissionError"
