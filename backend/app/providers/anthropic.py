@@ -54,7 +54,10 @@ class AnthropicMessagesAdapter:
         payload = {
             "model": self._model,
             "max_tokens": int((request.parameters or {}).get("max_tokens", 2048)),
-            "messages": [{"role": "user", "content": request.prompt}],
+            "messages": [
+                *[dict(message) for message in request.history],
+                {"role": "user", "content": request.prompt},
+            ],
         }
         if request.system_prompt:
             payload["system"] = request.system_prompt
