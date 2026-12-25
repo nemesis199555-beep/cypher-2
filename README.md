@@ -64,7 +64,7 @@ Run the background worker in a separate process (or deploy it as a continuously 
 python -m backend.app.worker_main
 ```
 
-The queue uses encrypted payloads, results, and step-outcome checkpoints; owner-scoped access; worker leases and lease renewal; bounded retries; and capped exponential retry backoff. If a worker stops unexpectedly, another worker can reclaim the job after its lease expires and receives the latest saved checkpoint. The agent currently regenerates the plan when resuming, so exact immutable plan snapshots and plan-identity validation remain a hardening task before relying on recovery for high-impact workflows. An API process alone does not execute background jobs; at least one worker process must be running. For 24/7 operation, deploy the API and worker on an always-on host with persistent storage and process supervision.
+The queue uses encrypted payloads, results, and versioned step-outcome checkpoints; owner-scoped access; worker leases and lease renewal; bounded retries; and capped exponential retry backoff. Each agent checkpoint includes the exact validated plan (including tool arguments and dependency edges) plus completed outcomes. On recovery, CYPHER validates and reuses that stored plan instead of asking a model to generate a potentially different plan. Legacy unversioned checkpoints are rejected rather than resumed against a newly generated plan; affected in-flight jobs must be resubmitted. An API process alone does not execute background jobs; at least one worker process must be running. For 24/7 operation, deploy the API and worker on an always-on host with persistent storage and process supervision.
 
 Run tests:
 
@@ -117,8 +117,7 @@ This is an early, testable MVP foundation rather than a finished production assi
 - A production host, domain, TLS termination, and persistent always-on deployment.
 - Real model-provider credentials and valid model IDs supplied by the owner.
 - More production tools and integrations; current agent tools are owner-scoped memory search/save plus optional Tavily web search.
-- A recurring-job scheduler, immutable plan snapshots with plan-identity validation for safe checkpoint resumption, API rate limiting, account recovery flows, key rotation, and a managed encrypted-backup/recovery workflow.
-- API rate limiting, account recovery flows, key rotation, and a managed encrypted-backup/recovery workflow.
+- A recurring-job scheduler, API rate limiting, account recovery flows, key rotation, and a managed encrypted-backup/recovery workflow.
 
 By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The Evolution Engine tools are registered only when `TAVILY_API_KEY` is configured; explicitly grant `evolution.research`, `evolution.propose`, and/or `evolution.read` in `CYPHER_AGENT_CAPABILITIES` to enable discovery, review-only proposals, and journal access. These capabilities never authorize code changes or deployment. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
 
