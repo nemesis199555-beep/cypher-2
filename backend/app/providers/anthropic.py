@@ -7,6 +7,11 @@ from urllib.request import Request
 
 from .http import safe_urlopen
 
+
+def urlopen(request, timeout):
+    """Compatibility seam backed by redirect-blocking transport."""
+    return safe_urlopen(request, timeout=timeout)
+
 from ..model_router import ModelRequest
 from .openai_compatible import ProviderConfigurationError
 
@@ -77,7 +82,7 @@ class AnthropicMessagesAdapter:
             method="POST",
         )
         try:
-            with safe_urlopen(http_request, timeout=self._timeout_seconds) as response:
+            with urlopen(http_request, timeout=self._timeout_seconds) as response:
                 raw = response.read(self._max_response_bytes + 1)
         except HTTPError as exc:
             raise RuntimeError(f"Anthropic returned HTTP {exc.code}.") from None
