@@ -67,3 +67,34 @@ def test_worker_loop_stops_when_stop_event_is_set(queue):
     stop = threading.Event()
     stop.set()
     worker.run_forever(stop)
+
+
+def test_standalone_worker_processes_persisted_agent_jobs(tmp_path, monkeypatch):
+    from backend.app.job_queue import EncryptedJobQueue
+    from backend.app import worker_main
+
+    monkeypatch.setenv("CYPHER_MEMORY_KEY", base64.urlsafe_b64encode(b"z" * 32).decode())
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "main-worker.sqlite3"))
+    monkeypatch.setenv("CYPHER_WORKER_ID", "integration-worker")
+    monkeypatch.setattr(
+        worker_main,
+        "run_agent_goal",
+        lambda owner_id, goal, database_path: {
+            "owner": owner_id,
+            "goal": goal,
+            "status": "succeeded",
+        },
+    )
+
+    queue = EncryptedJobQueue(str(tmp_path / "main-worker.sqlite3"))
+    job = queue.enqueue("owner-a", "agent.run", {"goal": "run this"})
+    worker = worker_main.build_worker()
+
+    assert worker.run_once() is True
+    completed = queue.get("owner-a", job.job_id)
+    assert completed.status == "succeeded"
+    assert completed.result == {
+        "owner": "owner-a",
+        "goal": "run this",
+        "status": "succeeded",
+    }
