@@ -21,6 +21,7 @@ CYPHER is a personal AI assistant project owned and directed by its maintainer. 
   - `GET /v1/memory` — search memories using `query`, `tags`, and `limit`.
   - `GET /v1/memory/{memory_id}` — retrieve one memory owned by the authenticated account.
   - `DELETE /v1/memory/{memory_id}` — delete one memory owned by the authenticated account.
+- Installable Persian-language progressive web app (PWA) served from the API origin, with chat, agent, memory, and background-job screens.
 - Automated GitHub Actions test workflow.
 
 ## Local development
@@ -51,6 +52,8 @@ uvicorn backend.app.main:app --reload
 ```
 
 API documentation: `http://127.0.0.1:8000/docs`
+
+Open `http://127.0.0.1:8000/` for the PWA. On Android Chrome, use the browser menu and choose **Install app** or **Add to Home screen**. HTTPS is required for installation outside localhost. This PWA is not yet a signed native APK.
 
 Run the background worker in a separate process (or deploy it as a continuously running worker service):
 
