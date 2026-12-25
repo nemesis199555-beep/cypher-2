@@ -159,3 +159,33 @@ def test_local_provider_rejects_plain_http_non_loopback_hosts():
 
     with pytest.raises(ProviderConfigurationError, match="HTTPS"):
         build_model_router_from_env(values)
+
+
+
+def test_huggingface_token_does_not_enable_cloud_inference_by_default():
+    router = build_model_router_from_env({"HF_TOKEN": "test-token"})
+    with pytest.raises(LookupError, match="No enabled model"):
+        router.route(ModelRequest(task="general", prompt="hello"))
+
+
+def test_huggingface_requires_explicit_free_policy_opt_in(monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "test-token")
+
+    def fake_urlopen(request, timeout):
+        body = json.dumps(
+            {"choices": [{"message": {"content": "test response"}}]}
+        ).encode()
+        return FakeResponse(body)
+
+    monkeypatch.setattr(
+        "backend.app.providers.openai_compatible.urlopen", fake_urlopen
+    )
+    router = build_model_router_from_env({
+        "HF_TOKEN": "test-token",
+        "CYPHER_MODEL_HUGGINGFACE_ENABLED": "true",
+    })
+    result = router.route(ModelRequest(task="general", prompt="hello"))
+
+    assert result.provider == "huggingface"
+    assert result.model == "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+    assert result.content == "test response"
