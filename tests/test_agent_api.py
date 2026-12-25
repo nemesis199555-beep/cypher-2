@@ -270,3 +270,46 @@ def test_agent_preferences_are_owner_scoped_and_write_permission_is_required(cli
     denied = client.post("/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": update_goal})
     assert denied.status_code == 200
     assert denied.json()["steps"][0]["error_type"] == "PermissionError"
+
+
+def test_agent_injects_only_authenticated_owner_preferences_into_model_context(client, monkeypatch):
+    from backend.app.owner_preferences import OwnerPreferenceStore
+
+    store = OwnerPreferenceStore(client.app.state.database_path)
+    store.update("owner-a", {
+        "response_style": "concise and direct",
+        "preferred_language": "Persian",
+        "learning_goals": ["independent model architecture"],
+    })
+    goal = "Search my notes"
+    planner_plan = plan(goal, [step("search", "memory.search", {"query": "none"})])
+    monkeypatch.setenv("CYPHER_AGENT_CAPABILITIES", "memory.read")
+    monkeypatch.setenv("CYPHER_MODEL_PROVIDERS", "PRIMARY")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_BASE_URL", "https://models.example.test/v1")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_NAME", "planner-model")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_API_KEY_ENV", "PLANNER_KEY")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_CAPABILITIES", "general,planning")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_PRIORITY", "10")
+    monkeypatch.setenv("PLANNER_KEY", "test-secret")
+    captured = []
+
+    def fake_urlopen(request, timeout):
+        payload = json.loads(request.data.decode())
+        captured.append(payload["messages"])
+        system = next(item["content"] for item in payload["messages"] if item["role"] == "system")
+        content = planner_plan if "task planner" in system else "Answer in the owner's preferred style."
+        return FakeResponse(json.dumps({"choices": [{"message": {"content": content}}]}).encode())
+
+    monkeypatch.setattr("backend.app.providers.openai_compatible.urlopen", fake_urlopen)
+
+    owner_a = client.post("/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": goal})
+    owner_b = client.post("/v1/agent/run", headers={"X-Owner": "owner-b"}, json={"goal": goal})
+
+    assert owner_a.status_code == 200
+    assert owner_b.status_code == 200
+    owner_a_prompts = json.dumps(captured[:2], ensure_ascii=False)
+    owner_b_prompts = json.dumps(captured[2:], ensure_ascii=False)
+    assert "concise and direct" in owner_a_prompts
+    assert "independent model architecture" in owner_a_prompts
+    assert "concise and direct" not in owner_b_prompts
+    assert "independent model architecture" not in owner_b_prompts
