@@ -2,7 +2,7 @@
   "use strict";
   const API_BASE = (window.CYPHER_API_BASE_URL || "").replace(/\/$/, "");
   const $ = (id) => document.getElementById(id);
-  const state = { token: sessionStorage.getItem("cypher_token") || "", email: "", conversationId: null };
+  const state = { token: sessionStorage.getItem("cypher_token") || "", email: "", conversationId: sessionStorage.getItem("cypher_conversation_id") || null };
 
   async function api(path, options = {}) {
     const headers = new Headers(options.headers || {});
@@ -50,6 +50,7 @@
     state.email = "";
     state.conversationId = null;
     sessionStorage.removeItem("cypher_token");
+    sessionStorage.removeItem("cypher_conversation_id");
   }
 
   async function authenticate(mode) {
@@ -122,6 +123,7 @@
         body: JSON.stringify({ prompt, task: $("chat-task").value, conversation_id: state.conversationId }),
       });
       state.conversationId = result.conversation_id;
+      sessionStorage.setItem("cypher_conversation_id", state.conversationId);
       addBubble("assistant", result.content, result.provider + " · " + result.model);
       setMessage("chat-message", "");
     } catch (error) {
