@@ -1,7 +1,7 @@
 """CYPHER identity API — initial SQLite-backed implementation."""
 import os
 import sqlite3
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
@@ -20,7 +20,16 @@ from .agent_jobs_api import create_agent_jobs_router
 from .memory_api import create_memory_router
 
 settings = load_settings()
-app = FastAPI(title="CYPHER API", version="0.1.0")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize persistent API state during the application lifespan."""
+    initialize_database()
+    yield
+
+
+app = FastAPI(title="CYPHER API", version="0.1.0", lifespan=lifespan)
 
 _allowed_origins = [
     origin.strip()
@@ -61,11 +70,6 @@ def initialize_database() -> None:
             """
         )
         db.commit()
-
-
-@app.on_event("startup")
-def startup() -> None:
-    initialize_database()
 
 
 class Credentials(BaseModel):
