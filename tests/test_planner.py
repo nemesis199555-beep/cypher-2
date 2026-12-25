@@ -127,3 +127,80 @@ def test_executor_must_be_callable():
             Plan("goal", (PlanStep("one", "Do it"),)),
             executor=None,
         )
+
+
+
+def test_planner_persists_step_checkpoints_and_resumes_without_repeating_work():
+    from backend.app.planner import StepOutcome
+
+    planner = TaskPlanner()
+    plan = Plan(
+        "research and summarize",
+        (
+            PlanStep("research", "Research"),
+            PlanStep("summarize", "Summarize", depends_on=("research",)),
+        ),
+    )
+    saved = []
+    calls = []
+
+    def executor(step, dependencies):
+        calls.append(step.step_id)
+        return {"step": step.step_id, "dependency": dict(dependencies)}
+
+    first = planner.execute(
+        plan,
+        executor,
+        checkpoint_callback=lambda snapshot: saved.append(dict(snapshot)),
+    )
+    assert first.status == "succeeded"
+    assert calls == ["research", "summarize"]
+    assert len(saved) == 2
+
+    calls.clear()
+    resumed = planner.execute(
+        plan,
+        executor,
+        resume_from={
+            "research": StepOutcome(
+                step_id="research",
+                status="succeeded",
+                result={"step": "research", "dependency": {}},
+            )
+        },
+    )
+    assert resumed.status == "succeeded"
+    assert calls == ["summarize"]
+    assert resumed.results["research"] == {"step": "research", "dependency": {}}
+
+
+def test_planner_rejects_incomplete_or_unknown_resume_checkpoints():
+    from backend.app.planner import StepOutcome
+
+    planner = TaskPlanner()
+    plan = Plan(
+        "two steps",
+        (
+            PlanStep("first", "First"),
+            PlanStep("second", "Second", depends_on=("first",)),
+        ),
+    )
+    executor = lambda _step, _dependencies: "ok"
+
+    with pytest.raises(PlanValidationError, match="missing a completed dependency"):
+        planner.execute(
+            plan,
+            executor,
+            resume_from={
+                "second": StepOutcome(step_id="second", status="succeeded", result="bad")
+            },
+        )
+
+    with pytest.raises(PlanValidationError, match="unknown step IDs"):
+        planner.execute(
+            plan,
+            executor,
+            resume_from={
+                "ghost": StepOutcome(step_id="ghost", status="succeeded", result="bad")
+            },
+        )
