@@ -7,12 +7,18 @@ from pathlib import Path
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .auth import create_access_token, decode_access_token, hash_password, verify_password
+from .auth_rate_limit import (
+    clear_account_login_failures,
+    initialize_login_rate_limits,
+    login_retry_after,
+    record_login_failure,
+)
 from .config import load_settings
 from .chat_api import create_chat_router
 from .agent_api import create_agent_router
@@ -70,6 +76,7 @@ def initialize_database() -> None:
             """
         )
         db.commit()
+        initialize_login_rate_limits(db)
 
 
 class Credentials(BaseModel):
@@ -161,20 +168,32 @@ def register(credentials: Credentials) -> dict:
 
 
 @app.post("/v1/auth/login")
-def login(credentials: Credentials) -> dict:
+def login(credentials: Credentials, request: Request) -> dict:
     email = normalize_email(credentials.email)
+    client_ip = request.client.host if request.client else "unknown"
     with closing(connect_db()) as db:
+        retry_after = login_retry_after(db, email, client_ip, settings.jwt_secret)
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Try again later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
         user = db.execute(
             "SELECT id, email, password_hash FROM users WHERE email = ?",
             (email,),
         ).fetchone()
 
-    if user is None or not verify_password(user["password_hash"], credentials.password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Email or password is incorrect.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        if user is None or not verify_password(user["password_hash"], credentials.password):
+            record_login_failure(db, email, client_ip, settings.jwt_secret)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Email or password is incorrect.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        clear_account_login_failures(db, email, client_ip, settings.jwt_secret)
 
     return {
         "user_id": user["id"],
