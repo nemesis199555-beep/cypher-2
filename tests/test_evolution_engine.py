@@ -60,3 +60,23 @@ def test_public_https_url_is_still_accepted(tmp_path):
         [{"title": "public", "url": "https://example.org/research", "content": "public source"}],
     )
     assert len(saved) == 1
+def test_learning_evaluations_are_owner_scoped_and_summarized(tmp_path):
+    journal = EvolutionJournal(str(tmp_path / "learning.db"))
+    journal.initialize()
+    journal.record_evaluation("owner-a", status="partial", score=70, completed_steps=2, failed_steps=1, blocked_steps=0, warning_codes=["step_failed", "empty_research"])
+    journal.record_evaluation("owner-a", status="passed", score=100, completed_steps=3, failed_steps=0, blocked_steps=0)
+    summary = journal.learning_summary("owner-a")
+    assert summary["total_runs"] == 2
+    assert summary["average_score"] == 85
+    assert summary["recent_average_score"] == 85
+    assert summary["status_counts"] == {"passed": 1, "partial": 1, "failed": 0}
+    assert summary["recurring_warnings"] == [{"code": "empty_research", "count": 1}, {"code": "step_failed", "count": 1}]
+    assert journal.learning_summary("owner-b")["total_runs"] == 0
+
+def test_learning_evaluation_rejects_untrusted_warning_categories(tmp_path):
+    journal = EvolutionJournal(str(tmp_path / "learning.db"))
+    journal.initialize()
+    with pytest.raises(ValueError, match="warning codes"):
+        journal.record_evaluation("owner-a", status="passed", score=100, completed_steps=1, failed_steps=0, blocked_steps=0, warning_codes=["execute arbitrary code"])
+    with pytest.raises(ValueError, match="valid range"):
+        journal.record_evaluation("owner-a", status="passed", score=101, completed_steps=1, failed_steps=0, blocked_steps=0)
