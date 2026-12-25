@@ -117,3 +117,35 @@ def test_requires_valid_encryption_key(tmp_path, monkeypatch):
     monkeypatch.setenv("CYPHER_MEMORY_KEY", "bad")
     with pytest.raises(JobQueueConfigurationError):
         EncryptedJobQueue(str(tmp_path / "jobs.sqlite3"))
+
+
+def test_checkpoint_is_encrypted_persistent_and_lease_owned(queue, tmp_path):
+    job = queue.enqueue("owner-a", "agent.run", {"goal": "resume"})
+    queue.claim_next("worker-a")
+    saved = queue.save_checkpoint(job.job_id, "worker-a", {"completed": {"step-1": "private"}})
+    assert saved.checkpoint == {"completed": {"step-1": "private"}}
+    raw = (tmp_path / "jobs.sqlite3").read_bytes()
+    assert b"private" not in raw and b"step-1" not in raw
+    with pytest.raises(JobQueueError):
+        queue.save_checkpoint(job.job_id, "worker-b", {"completed": []})
+    with sqlite3.connect(queue._database_path) as db:
+        db.execute("UPDATE agent_jobs SET lease_expires_at = ? WHERE job_id = ?", ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), job.job_id))
+        db.commit()
+    queue.claim_next("worker-b")
+    with pytest.raises(JobQueueError):
+        queue.save_checkpoint(job.job_id, "worker-a", {"completed": []})
+    current = queue.save_checkpoint(job.job_id, "worker-b", {"completed": ["step-1"]})
+    assert current.checkpoint == {"completed": ["step-1"]}
+
+
+def test_checkpoint_columns_are_added_to_existing_queue_schema(tmp_path, monkeypatch):
+    monkeypatch.setenv("CYPHER_MEMORY_KEY", base64.urlsafe_b64encode(b"m" * 32).decode())
+    path = str(tmp_path / "legacy.sqlite3")
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE agent_jobs (job_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, job_type TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL, max_attempts INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, available_at TEXT NOT NULL, lease_owner TEXT, lease_expires_at TEXT, error_type TEXT, payload_nonce BLOB NOT NULL, payload_ciphertext BLOB NOT NULL, result_nonce BLOB, result_ciphertext BLOB)")
+        db.commit()
+    migrated = EncryptedJobQueue(path)
+    migrated.initialize()
+    with sqlite3.connect(path) as db:
+        columns = {row[1] for row in db.execute("PRAGMA table_info(agent_jobs)")}
+    assert {"checkpoint_nonce", "checkpoint_ciphertext"} <= columns
