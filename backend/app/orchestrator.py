@@ -69,9 +69,12 @@ class AgentOrchestrator:
                     "You are CYPHER's task planner. Return only one JSON object with "
                     "exactly these top-level keys: goal, steps. Each step must have "
                     "exactly these keys: step_id, description, tool_name, arguments, "
-                    "depends_on. Every step must call one registered tool by name. "
+                    "depends_on. Every step must call one tool from the available "
+                    "catalog. Use only the listed tool names and follow each input_schema. "
                     "arguments must be a JSON object. depends_on must be an array of "
-                    "step_id strings. Do not include markdown, commentary, or code."
+                    "step_id strings. Do not include markdown, commentary, or code.\\n"
+                    "AVAILABLE TOOL CATALOG: "
+                    + json.dumps(self._runtime.tool_catalog, ensure_ascii=False, sort_keys=True)
                 ),
                 prompt=(
                     "Create a safe, minimal, dependency-aware tool plan for this goal. "
