@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from backend.app.providers.openai_compatible import ProviderConfigurationError
 from backend.app.model_provider_config import (
     ModelProviderConfigError,
     build_model_router_from_env,
@@ -156,5 +157,5 @@ def test_local_provider_rejects_plain_http_non_loopback_hosts():
     ))
     values["CYPHER_MODEL_LOCAL_PROTOCOL"] = "local-openai-compatible"
 
-    with pytest.raises(Exception, match="HTTPS"):
+    with pytest.raises(ProviderConfigurationError, match="HTTPS"):
         build_model_router_from_env(values)
