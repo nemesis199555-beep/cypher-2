@@ -159,3 +159,30 @@ def test_local_provider_rejects_plain_http_non_loopback_hosts():
 
     with pytest.raises(ProviderConfigurationError, match="HTTPS"):
         build_model_router_from_env(values)
+
+
+
+def test_huggingface_token_auto_registers_documented_defaults():
+    router = build_model_router_from_env({"HF_TOKEN": "test-hf-token"})
+
+    assert len(router._models) == 1
+    spec = next(iter(router._models.values()))
+    assert spec.provider == "huggingface"
+    assert spec.model == "deepseek-ai/DeepSeek-V4.1-Flash:cheapest"
+    assert spec.capabilities == frozenset({"general", "planning", "coding", "research"})
+    assert spec.adapter._endpoint == "https://router.huggingface.co/v1/chat/completions"
+    assert spec.adapter._api_key_env == "HF_TOKEN"
+
+
+def test_explicit_provider_list_is_not_overridden_by_huggingface_token():
+    values = {"HF_TOKEN": "test-hf-token", "CYPHER_MODEL_PROVIDERS": "PRIMARY"}
+    values.update(provider_env(
+        "PRIMARY", model="primary-model", key_env="PRIMARY_KEY", priority=1
+    ))
+
+    router = build_model_router_from_env(values)
+
+    assert len(router._models) == 1
+    spec = next(iter(router._models.values()))
+    assert spec.provider == "primary"
+    assert spec.model == "primary-model"
