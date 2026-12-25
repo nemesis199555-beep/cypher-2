@@ -8,10 +8,10 @@ CYPHER is a personal AI assistant project owned and directed by its maintainer. 
 - Argon2id password hashing and short-lived JWT access tokens.
 - Authenticated current-user endpoint.
 - Provider-agnostic model router with capability matching, priority, fallback, and redacted audit events.
-- OpenAI Chat Completions-compatible HTTP adapter. It can connect to compatible providers when configured; no external model is active until the owner supplies credentials and registers it.
+- Native Anthropic Messages and Google Gemini adapters plus an OpenAI Chat Completions-compatible adapter. No external model is active until the owner supplies valid API credentials and provider model IDs.
 - Dependency-aware task planner with cycle detection and partial-failure handling.
 - Agent tool runtime with explicit capability grants, approval gates, and an audit log.
-- Orchestrator that validates strict JSON plans from a model and dispatches only pre-registered tools.
+- Orchestrator that validates strict JSON plans from a model, dispatches only pre-registered tools, and synthesizes a final response grounded in tool results.
 - Deterministic self-evaluator that scores execution completeness, identifies failed/blocked steps and empty research results, and proposes the next recovery action.
 - AES-256-GCM encrypted, owner-scoped persistent memory with search, expiry metadata, and deletion.
 - Authenticated multi-provider chat API: `POST /v1/chat` accepts a prompt, task capability, system prompt, and bounded generation parameters; provider fallback is applied automatically. Conversation turns are encrypted at rest and owner-scoped.
@@ -22,7 +22,7 @@ CYPHER is a personal AI assistant project owned and directed by its maintainer. 
   - `GET /v1/memory` — search memories using `query`, `tags`, and `limit`.
   - `GET /v1/memory/{memory_id}` — retrieve one memory owned by the authenticated account.
   - `DELETE /v1/memory/{memory_id}` — delete one memory owned by the authenticated account.
-- Installable Persian-language progressive web app (PWA) served from the API origin, with chat, agent, memory, and background-job screens.
+- Installable Persian-language PWA served from the API origin, with chat, agent, memory, and background-job screens; a Capacitor Android wrapper and cloud debug-APK workflow are also included.
 - Automated GitHub Actions test workflow.
 
 ## Local development
@@ -54,7 +54,7 @@ uvicorn backend.app.main:app --reload
 
 API documentation: `http://127.0.0.1:8000/docs`
 
-Open `http://127.0.0.1:8000/` for the PWA. On Android Chrome, use the browser menu and choose **Install app** or **Add to Home screen**. HTTPS is required for installation outside localhost. This PWA is not yet a signed native APK.
+Open `http://127.0.0.1:8000/` for the PWA. On Android Chrome, use the browser menu and choose **Install app** or **Add to Home screen**. HTTPS is required for installation outside localhost. The Android workflow builds an unsigned debug APK for device testing; a signed release build is not configured.
 
 Run the background worker in a separate process (or deploy it as a continuously running worker service):
 
@@ -78,15 +78,15 @@ python -m pytest -q
 
 ## Current limitations
 
-This repository is an early backend foundation, not a finished Android assistant. It does not yet include:
-- An Android application or user interface.
-- A production deployment or always-on worker.
-- A live model provider configured with real credentials.
-- A production tool catalog, research integrations, or scheduled autonomous jobs.
-- A persistent orchestration/job queue or cross-process runtime state.
-- Key rotation and a managed backup/recovery workflow for encrypted memory.
+This is an early, testable MVP foundation rather than a finished production assistant. Remaining work includes:
+- A signed release APK and private signing-key management.
+- A production host, domain, TLS termination, and persistent always-on deployment.
+- Real model-provider credentials and valid model IDs supplied by the owner.
+- More production tools and integrations; current agent tools are owner-scoped memory search/save plus optional Tavily web search.
+- A scheduler for recurring jobs and durable orchestration checkpoints for resuming multi-step plans after process restarts.
+- API rate limiting, account recovery flows, key rotation, and a managed encrypted-backup/recovery workflow.
 
-The agent's memory tools are owner-scoped. By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. The current agent tool catalog contains memory search and save only. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
+By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
 
 ## Licensing
 
