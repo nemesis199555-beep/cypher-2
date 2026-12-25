@@ -19,6 +19,7 @@ CYPHER is a personal AI assistant project owned and directed by its maintainer. 
 - Authenticated multi-provider chat API: `POST /v1/chat` accepts a prompt, task capability, system prompt, and bounded generation parameters; provider fallback is applied automatically. Conversation turns are encrypted at rest and owner-scoped.
 - Authenticated goal-based agent API: `POST /v1/agent/run` asks a configured model to create a strict JSON plan, execute registered tools through the capability-checked runtime, and synthesize a final response grounded in tool results.
 - Persistent background agent jobs: submit immediately or schedule a timezone-aware one-time run with `POST /v1/agent/jobs` (`run_at`), inspect with `GET /v1/agent/jobs` or `GET /v1/agent/jobs/{job_id}`, and cancel queued jobs with `DELETE /v1/agent/jobs/{job_id}`. Scheduled times must be within the next 365 days.
+- Persistent recurring agent schedules: create with `POST /v1/agent/jobs/recurring`, list with `GET /v1/agent/jobs/recurring`, pause/resume with `PATCH /v1/agent/jobs/recurring/{schedule_id}`, and delete with `DELETE /v1/agent/jobs/recurring/{schedule_id}`. Intervals range from 60 seconds to one year; missed intervals produce one catch-up job rather than a burst. Schedule goals are encrypted at rest and dispatch is atomic with next-run advancement.
 - Authenticated memory API:
   - `POST /v1/memory` — save a memory.
   - `GET /v1/memory` — search memories using `query`, `tags`, and `limit`.
@@ -117,7 +118,7 @@ This is an early, testable MVP foundation rather than a finished production assi
 - A production host, domain, TLS termination, and persistent always-on deployment.
 - Real model-provider credentials and valid model IDs supplied by the owner.
 - More production tools and integrations; current agent tools are owner-scoped memory search/save plus optional Tavily web search.
-- A recurring-job scheduler, API rate limiting, account recovery flows, key rotation, and a managed encrypted-backup/recovery workflow.
+- API rate limiting, account recovery flows, key rotation, and a managed encrypted-backup/recovery workflow. Recurring scheduling is implemented but still requires production load testing and monitoring.
 
 By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The Evolution Engine tools are registered only when `TAVILY_API_KEY` is configured; explicitly grant `evolution.research`, `evolution.propose`, and/or `evolution.read` in `CYPHER_AGENT_CAPABILITIES` to enable discovery, review-only proposals, and journal access. These capabilities never authorize code changes or deployment. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
 
