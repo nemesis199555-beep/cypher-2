@@ -14,6 +14,17 @@ class AgentJobCreateRequest(BaseModel):
     run_at: datetime | None = None
 
 
+class RecurringAgentJobCreateRequest(BaseModel):
+    goal: str = Field(min_length=1, max_length=4_000)
+    interval_seconds: int = Field(ge=60, le=31_536_000)
+    max_attempts: int = Field(default=3, ge=1, le=10)
+    first_run_at: datetime | None = None
+
+
+class RecurringAgentJobStateRequest(BaseModel):
+    enabled: bool
+
+
 def create_agent_jobs_router(
     *,
     current_user_dependency: Callable,
@@ -65,6 +76,53 @@ def create_agent_jobs_router(
             available_at=scheduled_at,
         )
         return _serialize(job)
+
+    @router.post("/recurring", status_code=status.HTTP_201_CREATED)
+    def create_recurring_job(
+        request: RecurringAgentJobCreateRequest,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        if not request.goal.strip():
+            raise HTTPException(status_code=422, detail="Goal cannot be blank.")
+        first_run = request.first_run_at
+        if first_run is not None and (first_run.tzinfo is None or first_run.utcoffset() is None):
+            raise HTTPException(status_code=422, detail="first_run_at must include a timezone offset.")
+        try:
+            return queue_for_request().create_recurring_schedule(
+                owner_id, request.goal,
+                interval_seconds=request.interval_seconds,
+                max_attempts=request.max_attempts,
+                start_at=first_run,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @router.get("/recurring")
+    def list_recurring_jobs(
+        limit: int = Query(default=50, ge=1, le=100),
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        return {"items": list(queue_for_request().list_recurring_schedules(owner_id, limit=limit))}
+
+    @router.patch("/recurring/{schedule_id}")
+    def update_recurring_job(
+        schedule_id: str,
+        request: RecurringAgentJobStateRequest,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        queue = queue_for_request()
+        if not queue.set_recurring_enabled(owner_id, schedule_id, request.enabled):
+            raise HTTPException(status_code=404, detail="Recurring schedule not found.")
+        return queue.get_recurring_schedule(owner_id, schedule_id)
+
+    @router.delete("/recurring/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_recurring_job(
+        schedule_id: str,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> None:
+        if not queue_for_request().delete_recurring_schedule(owner_id, schedule_id):
+            raise HTTPException(status_code=404, detail="Recurring schedule not found.")
+        return None
 
     @router.get("")
     def list_jobs(
