@@ -1,4 +1,5 @@
 """CYPHER identity API — initial SQLite-backed implementation."""
+import os
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
@@ -23,7 +24,7 @@ app = FastAPI(title="CYPHER API", version="0.1.0")
 
 _allowed_origins = [
     origin.strip()
-    for origin in __import__("os").getenv("CYPHER_ALLOWED_ORIGINS", "").split(",")
+    for origin in os.getenv("CYPHER_ALLOWED_ORIGINS", "").split(",")
     if origin.strip()
 ]
 if _allowed_origins:
