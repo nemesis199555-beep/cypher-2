@@ -13,6 +13,7 @@ from .orchestrator import AgentOrchestrator, PlanGenerationError
 from .planner import StepOutcome, TaskPlanner
 from .providers.openai_compatible import ProviderConfigurationError
 from .research_tool import TavilySearchAdapter
+from .owner_preferences import OwnerPreferenceStore
 
 
 class AgentRunRequest(BaseModel):
@@ -48,6 +49,32 @@ def run_agent_goal(
     model_router = build_model_router_from_env()
 
     runtime = AgentRuntime(granted_capabilities=capabilities)
+    preferences = OwnerPreferenceStore(database_path)
+    preferences.initialize()
+    runtime.register(ToolSpec(
+        name="owner.preferences.get", capability="owner.preferences.read",
+        handler=lambda args: preferences.get(owner_id),
+        description="Read the authenticated owner’s saved learning and response preferences.",
+        input_schema={"type":"object","properties":{},"additionalProperties":False},
+    ))
+    runtime.register(ToolSpec(
+        name="owner.preferences.update", capability="owner.preferences.write",
+        handler=lambda args: preferences.update(owner_id, args["preferences"], args.get("expected_revision")),
+        description="Update only supported owner learning and response preferences; cannot grant capabilities or change access controls.",
+        input_schema={"type":"object","properties":{"preferences":{"type":"object","properties":{"response_style":{"type":"string","maxLength":2000},"content_preferences":{"type":"array","maxItems":30,"items":{"type":"string","minLength":1,"maxLength":2000}},"learning_goals":{"type":"array","maxItems":30,"items":{"type":"string","minLength":1,"maxLength":2000}},"preferred_language":{"type":"string","maxLength":2000},"autonomy_level":{"type":"string","enum":["guided","balanced","high"]}},"additionalProperties":False},"expected_revision":{"type":"integer","minimum":0}},"required":["preferences"],"additionalProperties":False},
+    ))
+    runtime.register(ToolSpec(
+        name="owner.preferences.history", capability="owner.preferences.read",
+        handler=lambda args: preferences.history(owner_id, args.get("limit", 20)),
+        description="Read the authenticated owner’s versioned preference history.",
+        input_schema={"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100}},"additionalProperties":False},
+    ))
+    runtime.register(ToolSpec(
+        name="owner.preferences.restore", capability="owner.preferences.write",
+        handler=lambda args: preferences.restore(owner_id, args["revision"], args.get("expected_revision")),
+        description="Restore a prior preference version as a new revision; does not alter capabilities or access controls.",
+        input_schema={"type":"object","properties":{"revision":{"type":"integer","minimum":1},"expected_revision":{"type":"integer","minimum":0}},"required":["revision"],"additionalProperties":False},
+    ))
     runtime.register(
         ToolSpec(
             name="memory.search",
