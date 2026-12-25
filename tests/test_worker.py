@@ -98,3 +98,41 @@ def test_standalone_worker_processes_persisted_agent_jobs(tmp_path, monkeypatch)
         "goal": "run this",
         "status": "succeeded",
     }
+
+
+def test_worker_applies_capped_exponential_retry_backoff(queue):
+    import sqlite3
+    from datetime import datetime, timezone
+
+    job = queue.enqueue("owner", "unstable", {"value": 1}, max_attempts=3)
+    worker = JobWorker(
+        queue=queue,
+        worker_id="worker-backoff",
+        handlers={"unstable": lambda _item: (_ for _ in ()).throw(TimeoutError())},
+        retry_base_seconds=7,
+        retry_max_seconds=10,
+    )
+
+    assert worker.run_once() is True
+    first = queue.get("owner", job.job_id)
+    first_delay = (datetime.fromisoformat(first.available_at) - datetime.fromisoformat(first.updated_at)).total_seconds()
+    assert 6 <= first_delay <= 7
+
+    with sqlite3.connect(queue._database_path) as db:
+        db.execute("UPDATE agent_jobs SET available_at = ? WHERE job_id = ?", (datetime.now(timezone.utc).isoformat(), job.job_id))
+        db.commit()
+    assert worker.run_once() is True
+    second = queue.get("owner", job.job_id)
+    second_delay = (datetime.fromisoformat(second.available_at) - datetime.fromisoformat(second.updated_at)).total_seconds()
+    assert 9 <= second_delay <= 10
+
+
+def test_worker_rejects_invalid_retry_backoff_settings(queue):
+    with pytest.raises(ValueError, match="Retry backoff"):
+        JobWorker(
+            queue=queue,
+            worker_id="worker-invalid",
+            handlers={},
+            retry_base_seconds=20,
+            retry_max_seconds=10,
+        )
