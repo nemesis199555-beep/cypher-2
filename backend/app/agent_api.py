@@ -199,31 +199,25 @@ def run_agent_goal(
     )
 
     restored_outcomes = None
+    stored_plan_snapshot = None
     if resume_from is not None:
-        if not isinstance(resume_from, Mapping):
-            raise ValueError("Stored agent checkpoint is invalid.")
+        if (
+            not isinstance(resume_from, Mapping)
+            or set(resume_from) != {"schema_version", "plan", "outcomes"}
+            or resume_from.get("schema_version") != 1
+            or not isinstance(resume_from.get("plan"), dict)
+            or not isinstance(resume_from.get("outcomes"), Mapping)
+        ):
+            raise ValueError("Stored agent checkpoint version is invalid or unsupported.")
+        stored_plan_snapshot = resume_from["plan"]
         restored_outcomes = {}
         expected_checkpoint_fields = {"step_id", "status", "result", "error_type", "timestamp"}
-        for step_id, item in resume_from.items():
+        for step_id, item in resume_from["outcomes"].items():
             if not isinstance(step_id, str) or not isinstance(item, dict):
                 raise ValueError("Stored agent checkpoint is invalid.")
             if set(item) != expected_checkpoint_fields or item.get("step_id") != step_id:
                 raise ValueError("Stored agent checkpoint is invalid.")
             restored_outcomes[step_id] = StepOutcome(**item)
-
-    def persist_checkpoint(snapshot):
-        if checkpoint_callback is None:
-            return
-        checkpoint_callback({
-            step_id: {
-                "step_id": outcome.step_id,
-                "status": outcome.status,
-                "result": outcome.result,
-                "error_type": outcome.error_type,
-                "timestamp": outcome.timestamp,
-            }
-            for step_id, outcome in snapshot.items()
-        })
 
     owner_preferences_context = preferences.get(owner_id)["preferences"]
 
@@ -236,7 +230,8 @@ def run_agent_goal(
         goal,
         owner_preferences=owner_preferences_context,
         resume_from=restored_outcomes,
-        checkpoint_callback=persist_checkpoint if checkpoint_callback is not None else None,
+        plan_snapshot=stored_plan_snapshot,
+        durable_checkpoint_callback=checkpoint_callback,
     )
 
     warning_codes = []
