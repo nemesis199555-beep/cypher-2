@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import socket
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -12,6 +11,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 _RUNTIME_ID = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
 _MAX_RESPONSE_BYTES = 64 * 1024
 _MAX_MODELS = 50
+_MAX_CONFIGURED_RUNTIMES = 8
 
 
 class RuntimeConfigurationError(ValueError):
@@ -38,6 +38,10 @@ class ModelRuntimeManager:
         ids = [part.strip().upper() for part in raw.split(",")]
         if any(not _RUNTIME_ID.fullmatch(item) for item in ids) or len(set(ids)) != len(ids):
             raise RuntimeConfigurationError("CYPHER_RUNTIME_ENDPOINTS contains invalid or duplicate IDs.")
+        if len(ids) > _MAX_CONFIGURED_RUNTIMES:
+            raise RuntimeConfigurationError(
+                f"CYPHER_RUNTIME_ENDPOINTS may contain at most {_MAX_CONFIGURED_RUNTIMES} runtimes."
+            )
         endpoints = []
         for runtime_id in ids:
             prefix = f"CYPHER_RUNTIME_{runtime_id}_"
