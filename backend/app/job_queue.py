@@ -32,6 +32,7 @@ class JobRecord:
     status: str
     payload: Mapping[str, Any]
     result: Any
+    checkpoint: Any
     attempts: int
     max_attempts: int
     error_type: str | None
@@ -45,6 +46,7 @@ class JobRecord:
 class EncryptedJobQueue:
     MAX_PAYLOAD_BYTES = 64_000
     MAX_RESULT_BYTES = 128_000
+    MAX_CHECKPOINT_BYTES = 128_000
 
     def __init__(self, database_path: str, *, key_env: str = "CYPHER_MEMORY_KEY") -> None:
         key_text = os.getenv(key_env, "")
@@ -77,10 +79,17 @@ class EncryptedJobQueue:
                     payload_nonce BLOB NOT NULL,
                     payload_ciphertext BLOB NOT NULL,
                     result_nonce BLOB,
-                    result_ciphertext BLOB
+                    result_ciphertext BLOB,
+                    checkpoint_nonce BLOB,
+                    checkpoint_ciphertext BLOB
                 )
                 """
             )
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(agent_jobs)").fetchall()}
+            if "checkpoint_nonce" not in columns:
+                db.execute("ALTER TABLE agent_jobs ADD COLUMN checkpoint_nonce BLOB")
+            if "checkpoint_ciphertext" not in columns:
+                db.execute("ALTER TABLE agent_jobs ADD COLUMN checkpoint_ciphertext BLOB")
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_agent_jobs_claim "
                 "ON agent_jobs(status, available_at, lease_expires_at, created_at)"
@@ -204,6 +213,26 @@ class EncryptedJobQueue:
                 (now.isoformat(), lease_until, job_id, worker_id),
             )
         return cursor.rowcount == 1
+
+    def save_checkpoint(self, job_id: str, worker_id: str, checkpoint: Any) -> JobRecord:
+        """Atomically save encrypted progress while this worker owns the lease."""
+        encoded = self._json_bytes(checkpoint, self.MAX_CHECKPOINT_BYTES, "checkpoint")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute("SELECT owner_id, status, lease_owner FROM agent_jobs WHERE job_id = ?", (job_id,)).fetchone()
+                self._assert_worker_owns(row, worker_id)
+                nonce = os.urandom(12)
+                ciphertext = self._cipher.encrypt(nonce, encoded, self._aad(row["owner_id"], job_id, "checkpoint"))
+                cursor = db.execute("UPDATE agent_jobs SET checkpoint_nonce = ?, checkpoint_ciphertext = ?, updated_at = ? WHERE job_id = ? AND status = 'running' AND lease_owner = ?", (nonce, ciphertext, datetime.now(timezone.utc).isoformat(), job_id, worker_id))
+                if cursor.rowcount != 1:
+                    raise JobQueueError("Worker lease was lost before checkpoint update.")
+                owner_id = row["owner_id"]
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+        return self.get(owner_id, job_id)  # type: ignore[return-value>
 
     def complete(self, job_id: str, worker_id: str, result: Any) -> JobRecord:
         result_bytes = self._json_bytes(result, self.MAX_RESULT_BYTES, "result")
@@ -330,6 +359,9 @@ class EncryptedJobQueue:
                 row["result_ciphertext"],
                 self._aad(owner_id, job_id, "result"),
             )
+        checkpoint = None
+        if row["checkpoint_nonce"] is not None and row["checkpoint_ciphertext"] is not None:
+            checkpoint = self._decrypt_json(row["checkpoint_nonce"], row["checkpoint_ciphertext"], self._aad(owner_id, job_id, "checkpoint"))
         return JobRecord(
             job_id=job_id,
             owner_id=owner_id,
@@ -337,6 +369,7 @@ class EncryptedJobQueue:
             status=row["status"],
             payload=payload,
             result=result,
+            checkpoint=checkpoint,
             attempts=row["attempts"],
             max_attempts=row["max_attempts"],
             error_type=row["error_type"],
