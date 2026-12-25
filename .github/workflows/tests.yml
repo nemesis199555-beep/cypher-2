@@ -23,4 +23,4 @@ jobs:
       - name: Run authentication tests
         env:
           JWT_SECRET: ci-only-test-secret-not-for-production-123456
-        run: pytest -q
+        run: python -m pytest -q
