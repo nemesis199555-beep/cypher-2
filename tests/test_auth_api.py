@@ -160,3 +160,12 @@ def test_agent_job_routes_are_mounted_and_owner_authenticated(client):
     listed = client.get("/v1/agent/jobs", headers=headers)
     assert any(item["job_id"] == job_id for item in listed.json()["items"])
     assert client.get("/v1/agent/jobs").status_code == 401
+
+
+def test_pwa_is_served_from_api_origin(client):
+    root = client.get("/")
+    assert root.status_code == 200
+    assert "CYPHER" in root.text
+    script = client.get("/app.js")
+    assert script.status_code == 200
+    assert "v1/agent/run" in script.text
