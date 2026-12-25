@@ -1,0 +1,40 @@
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+
+# Databases and local state
+*.db
+*.sqlite
+*.sqlite3
+/data/
+/backups/
+*.cypherbackup
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Android/build outputs
+node_modules/
+dist/
+build/
+android/.gradle/
+android/app/build/
+
+# Local editor and OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
