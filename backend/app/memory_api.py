@@ -1,0 +1,97 @@
+"""Authenticated HTTP API for CYPHER's encrypted personal memory."""
+from datetime import datetime
+from typing import Callable
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from .memory_store import EncryptedMemoryStore, MemoryConfigurationError
+
+
+class MemoryCreateRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=EncryptedMemoryStore.MAX_CONTENT_CHARS)
+    tags: list[str] = Field(default_factory=list, max_length=EncryptedMemoryStore.MAX_TAGS)
+    expires_at: datetime | None = None
+
+
+def create_memory_router(
+    *,
+    current_user_dependency: Callable,
+    database_path: str,
+) -> APIRouter:
+    router = APIRouter(prefix="/v1/memory", tags=["memory"])
+
+    def store_for_request() -> EncryptedMemoryStore:
+        try:
+            store = EncryptedMemoryStore(database_path)
+            store.initialize()
+            return store
+        except MemoryConfigurationError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Encrypted memory is not configured on this deployment.",
+            ) from None
+
+    @router.post("", status_code=status.HTTP_201_CREATED)
+    def create_memory(
+        request: MemoryCreateRequest,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        store = store_for_request()
+        try:
+            record = store.add(
+                owner_id,
+                request.content,
+                tags=request.tags,
+                expires_at=request.expires_at,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return _serialize(record)
+
+    @router.get("")
+    def search_memories(
+        query: str = Query(default="", max_length=200),
+        tags: list[str] = Query(default=[]),
+        limit: int = Query(default=50, ge=1, le=100),
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        store = store_for_request()
+        try:
+            records = store.search(owner_id, query=query, tags=tags, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return {"items": [_serialize(record) for record in records]}
+
+    @router.get("/{memory_id}")
+    def get_memory(
+        memory_id: str,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        store = store_for_request()
+        record = store.get(owner_id, memory_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Memory not found.")
+        return _serialize(record)
+
+    @router.delete("/{memory_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_memory(
+        memory_id: str,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> None:
+        store = store_for_request()
+        if not store.delete(owner_id, memory_id):
+            raise HTTPException(status_code=404, detail="Memory not found.")
+        return None
+
+    return router
+
+
+def _serialize(record) -> dict:
+    return {
+        "memory_id": record.memory_id,
+        "content": record.content,
+        "tags": list(record.tags),
+        "created_at": record.created_at,
+        "expires_at": record.expires_at,
+    }
