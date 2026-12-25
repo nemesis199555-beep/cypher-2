@@ -171,3 +171,42 @@ def test_dependency_failure_blocks_dependent_step_but_not_independent_branch():
         "b": "blocked",
         "c": "succeeded",
     }
+
+
+def test_planner_receives_only_registered_tool_metadata_and_schema():
+    goal = "Search saved notes"
+    captured = {}
+    runtime = AgentRuntime(granted_capabilities={"memory.read"})
+    runtime.register(
+        ToolSpec(
+            name="memory.search",
+            capability="memory.read",
+            handler=lambda _args: [],
+            description="Search this account's saved memories.",
+            input_schema={
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        )
+    )
+    router = ModelRouter()
+
+    def capture_request(request):
+        captured["system_prompt"] = request.system_prompt
+        return plan_json(
+            goal,
+            [step("one", "memory.search", arguments={"query": "notes"})],
+        )
+
+    router.register(
+        ModelSpec("test", "planner", frozenset({"planning"}), capture_request)
+    )
+    AgentOrchestrator(
+        model_router=router, planner=TaskPlanner(), runtime=runtime
+    ).run(goal)
+
+    assert "memory.search" in captured["system_prompt"]
+    assert "Search this account's saved memories." in captured["system_prompt"]
+    assert '"required": ["query"]' in captured["system_prompt"]
+    assert "handler" not in captured["system_prompt"]
