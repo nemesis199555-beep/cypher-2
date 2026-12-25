@@ -1,0 +1,13 @@
+{
+  "name": "cypher-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CYPHER Android wrapper for the installable web assistant",
+  "dependencies": {
+    "@capacitor/android": "8.7.2",
+    "@capacitor/core": "8.7.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.2"
+  }
+}
