@@ -8,6 +8,7 @@ from typing import Any, Mapping
 from .agent_runtime import AgentRuntime
 from .model_router import ModelRequest, ModelRouter
 from .planner import Plan, PlanOutcome, PlanStep, TaskPlanner
+from .self_evaluator import EvaluationReport, SelfEvaluator
 
 
 class PlanGenerationError(ValueError):
@@ -20,6 +21,7 @@ class OrchestrationResult:
     model: str
     plan: Plan
     outcome: PlanOutcome
+    evaluation: EvaluationReport
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -102,11 +104,13 @@ class AgentOrchestrator:
             return execution.result
 
         outcome = self._planner.execute(plan, execute_step)
+        evaluation = SelfEvaluator().evaluate(plan, outcome)
         return OrchestrationResult(
             provider=response.provider,
             model=response.model,
             plan=plan,
             outcome=outcome,
+            evaluation=evaluation,
         )
 
     def _parse_plan(self, content: str, requested_goal: str) -> Plan:
