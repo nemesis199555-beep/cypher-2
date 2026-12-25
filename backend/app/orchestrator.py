@@ -70,7 +70,7 @@ class AgentOrchestrator:
                     "exactly these top-level keys: goal, steps. Each step must have "
                     "exactly these keys: step_id, description, tool_name, arguments, "
                     "depends_on. Every step must call one tool from the available "
-                    "catalog. Use only the listed tool names and follow each input_schema. "
+                    "catalog. Use only tools with capability_granted=true and follow each input_schema. "
                     "arguments must be a JSON object. depends_on must be an array of "
                     "step_id strings. Do not include markdown, commentary, or code.\n"
                     "AVAILABLE TOOL CATALOG: "
@@ -94,9 +94,11 @@ class AgentOrchestrator:
                 raise PlanGenerationError(
                     "The dependency_results argument name is reserved by CYPHER."
                 )
-            arguments = dict(step.arguments)
-            arguments["dependency_results"] = dict(dependency_results)
-            execution = self._runtime.execute(step.tool_name, arguments)
+            execution = self._runtime.execute(
+                step.tool_name,
+                step.arguments,
+                dependency_results=dependency_results,
+            )
             return execution.result
 
         outcome = self._planner.execute(plan, execute_step)
