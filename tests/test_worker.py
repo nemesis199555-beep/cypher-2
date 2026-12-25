@@ -69,6 +69,26 @@ def test_worker_loop_stops_when_stop_event_is_set(queue):
     worker.run_forever(stop)
 
 
+def test_worker_loop_recovers_from_iteration_error(queue, monkeypatch):
+    worker = JobWorker(
+        queue=queue, worker_id="worker-a", handlers={}, poll_interval=0.01
+    )
+    stop = threading.Event()
+    calls = []
+
+    def flaky_run_once():
+        calls.append(True)
+        if len(calls) == 1:
+            raise RuntimeError("temporary queue failure")
+        stop.set()
+        return False
+
+    monkeypatch.setattr(worker, "run_once", flaky_run_once)
+    worker.run_forever(stop)
+
+    assert len(calls) == 2
+
+
 def test_standalone_worker_processes_persisted_agent_jobs(tmp_path, monkeypatch):
     from backend.app.job_queue import EncryptedJobQueue
     from backend.app import worker_main
