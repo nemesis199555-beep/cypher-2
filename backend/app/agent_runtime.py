@@ -6,6 +6,7 @@ and capability grants; the runtime provides consistent dispatch and an audit tra
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
+import json
 
 
 ToolHandler = Callable[[Mapping[str, Any]], Any]
@@ -18,6 +19,8 @@ class ToolSpec:
     capability: str
     handler: ToolHandler
     approval_required: bool = False
+    description: str = ""
+    input_schema: Mapping[str, Any] = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,19 @@ class AgentRuntime:
     def audit_log(self) -> tuple[ToolExecution, ...]:
         return tuple(self._audit_log)
 
+    @property
+    def tool_catalog(self) -> tuple[dict[str, Any], ...]:
+        return tuple(
+            {
+                "name": spec.name,
+                "capability": spec.capability,
+                "description": spec.description,
+                "approval_required": spec.approval_required,
+                "input_schema": dict(spec.input_schema or {}),
+            }
+            for spec in sorted(self._tools.values(), key=lambda item: item.name)
+        )
+
     def grant(self, capability: str) -> None:
         self._validate_name(capability, "capability")
         self._granted_capabilities.add(capability)
@@ -63,6 +79,18 @@ class AgentRuntime:
         self._validate_name(spec.capability, "capability")
         if not callable(spec.handler):
             raise TypeError("Tool handler must be callable.")
+        if not isinstance(spec.approval_required, bool):
+            raise TypeError("approval_required must be a boolean.")
+        if not isinstance(spec.description, str):
+            raise TypeError("Tool description must be a string.")
+        if spec.input_schema is not None and not isinstance(spec.input_schema, Mapping):
+            raise TypeError("Tool input_schema must be a mapping.")
+        try:
+            schema_json = json.dumps(spec.input_schema or {}, allow_nan=False)
+        except (TypeError, ValueError):
+            raise ValueError("Tool input_schema must contain JSON-compatible values.") from None
+        if len(schema_json) > 8_000:
+            raise ValueError("Tool input_schema exceeds the size limit.")
         self._tools[spec.name] = spec
 
     def execute(self, tool_name: str, arguments: Mapping[str, Any] | None = None) -> ToolExecution:
