@@ -1,0 +1,173 @@
+"""Integration tests for CYPHER's model-to-tool orchestration boundary."""
+import json
+
+import pytest
+
+from backend.app.agent_runtime import AgentRuntime, ToolSpec
+from backend.app.model_router import ModelRouter, ModelSpec
+from backend.app.orchestrator import AgentOrchestrator, PlanGenerationError
+from backend.app.planner import TaskPlanner
+
+
+def make_orchestrator(plan_text, *, runtime=None):
+    router = ModelRouter()
+    router.register(
+        ModelSpec(
+            provider="test-provider",
+            model="test-model",
+            capabilities=frozenset({"planning"}),
+            adapter=lambda _request: plan_text,
+        )
+    )
+    return AgentOrchestrator(
+        model_router=router,
+        planner=TaskPlanner(),
+        runtime=runtime or AgentRuntime(granted_capabilities={"read"}),
+    )
+
+
+def plan_json(goal, steps):
+    return json.dumps({"goal": goal, "steps": steps})
+
+
+def step(step_id, tool_name="echo", arguments=None, depends_on=None):
+    return {
+        "step_id": step_id,
+        "description": f"Run {step_id}",
+        "tool_name": tool_name,
+        "arguments": arguments or {},
+        "depends_on": depends_on or [],
+    }
+
+
+def test_orchestrator_routes_plan_and_executes_registered_tool():
+    goal = "Echo a greeting"
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    runtime.register(
+        ToolSpec("echo", "read", lambda args: {"message": args["message"]})
+    )
+    orchestrator = make_orchestrator(
+        plan_json(goal, [step("one", arguments={"message": "hello"})]),
+        runtime=runtime,
+    )
+
+    result = orchestrator.run(goal)
+
+    assert result.provider == "test-provider"
+    assert result.model == "test-model"
+    assert result.outcome.status == "succeeded"
+    assert result.outcome.results == {"one": {"message": "hello"}}
+    assert runtime.audit_log[0].tool_name == "echo"
+
+
+def test_orchestrator_passes_dependency_results_to_downstream_tool():
+    goal = "Run two dependent steps"
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    runtime.register(ToolSpec("first", "read", lambda _args: {"value": 7}))
+    runtime.register(
+        ToolSpec(
+            "second",
+            "read",
+            lambda args: {"previous": args["dependency_results"]["a"]["value"]},
+        )
+    )
+    orchestrator = make_orchestrator(
+        plan_json(
+            goal,
+            [step("a", "first"), step("b", "second", depends_on=["a"])],
+        ),
+        runtime=runtime,
+    )
+
+    result = orchestrator.run(goal)
+
+    assert result.outcome.status == "succeeded"
+    assert result.outcome.results["b"] == {"previous": 7}
+
+
+def test_model_cannot_execute_unregistered_or_ungranted_tool():
+    goal = "Try an unavailable tool"
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    orchestrator = make_orchestrator(
+        plan_json(goal, [step("one", tool_name="not-registered")]),
+        runtime=runtime,
+    )
+
+    result = orchestrator.run(goal)
+
+    assert result.outcome.status == "failed"
+    assert result.outcome.steps[0].error_type == "LookupError"
+    assert runtime.audit_log == ()
+
+
+def test_model_output_cannot_bypass_owner_approval():
+    goal = "Attempt an approval-gated action"
+    runtime = AgentRuntime(granted_capabilities={"write"})
+    runtime.register(
+        ToolSpec("write_file", "write", lambda _args: "changed", approval_required=True)
+    )
+    orchestrator = make_orchestrator(
+        plan_json(goal, [step("one", tool_name="write_file")]),
+        runtime=runtime,
+    )
+
+    result = orchestrator.run(goal)
+
+    assert result.outcome.status == "failed"
+    assert result.outcome.steps[0].error_type == "PermissionError"
+    assert runtime.audit_log == ()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "not json",
+        '{"goal":"x","steps":[],"extra":true}',
+        '{"goal":"x","goal":"x","steps":[]}',
+        '{"goal":"x","steps":[{"step_id":"a","description":"d","tool_name":"echo","arguments":{},"depends_on":[],"extra":1}]}',
+        '{"goal":"x","steps":[{"step_id":"a","description":"d","tool_name":"echo","arguments":{"v":NaN},"depends_on":[]}]}',
+    ],
+)
+def test_rejects_malformed_or_ambiguous_model_output(content):
+    orchestrator = make_orchestrator(content)
+    with pytest.raises(PlanGenerationError):
+        orchestrator.run("x")
+
+
+def test_rejects_goal_mismatch_and_reserved_argument():
+    wrong_goal = make_orchestrator(plan_json("different", [step("a")]))
+    with pytest.raises(PlanGenerationError, match="does not match"):
+        wrong_goal.run("requested")
+
+    reserved = make_orchestrator(
+        plan_json("x", [step("a", arguments={"dependency_results": {}})])
+    )
+    with pytest.raises(PlanGenerationError, match="reserved"):
+        reserved.run("x")
+
+
+def test_dependency_failure_blocks_dependent_step_but_not_independent_branch():
+    goal = "Handle a failing branch"
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    runtime.register(ToolSpec("fail", "read", lambda _args: (_ for _ in ()).throw(ValueError())))
+    runtime.register(ToolSpec("ok", "read", lambda _args: "ok"))
+    orchestrator = make_orchestrator(
+        plan_json(
+            goal,
+            [
+                step("a", "fail"),
+                step("b", "ok", depends_on=["a"]),
+                step("c", "ok"),
+            ],
+        ),
+        runtime=runtime,
+    )
+
+    result = orchestrator.run(goal)
+
+    assert result.outcome.status == "partial"
+    assert {item.step_id: item.status for item in result.outcome.steps} == {
+        "a": "failed",
+        "b": "blocked",
+        "c": "succeeded",
+    }
