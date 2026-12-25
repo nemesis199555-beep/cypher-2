@@ -91,6 +91,24 @@ For `llama.cpp`, use its loopback server URL (commonly `http://127.0.0.1:9931/v1
 
 `build_model_router_from_env()` registers one or more providers from the `CYPHER_MODEL_PROVIDERS` environment setting. Each provider has its own protocol (`openai-compatible`, native `anthropic`, or native `gemini`), HTTPS base URL, model name, API-key environment-variable name, capability list, and priority. The router falls back to the next eligible provider when one fails. Keep the actual API-key values in deployment secrets; never put them in `.env.example` or source control. A compatible endpoint is not automatically equivalent to a provider's full native API.
 
+
+## Local model runtime discovery
+
+The runtime manager can inspect only endpoints explicitly listed by the owner in deployment environment variables. It performs a bounded `GET /v1/models` health/discovery request and reports loaded model identifiers plus optional context/parameter/size and modality metadata. It does not install runtimes, download weights, start or stop processes, or change provider selection.
+
+Example for an Ollama server running on the same host as the CYPHER backend:
+
+```dotenv
+CYPHER_RUNTIME_ENDPOINTS=OLLAMA,LLAMA_CPP
+CYPHER_RUNTIME_OLLAMA_NAME=Ollama
+CYPHER_RUNTIME_OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
+CYPHER_RUNTIME_LLAMA_CPP_NAME=llama.cpp
+CYPHER_RUNTIME_LLAMA_CPP_BASE_URL=http://127.0.0.1:9931/v1
+CYPHER_AGENT_CAPABILITIES=memory.read,model.runtime.read
+```
+
+The `model.runtime.status` agent tool requires the explicit `model.runtime.read` capability. Runtime URLs are configuration-only (never supplied by the model or an agent goal), restricted to HTTP loopback hosts, and queried with short timeouts, redirect refusal, and a 64 KiB response limit. The `/v1/models` endpoint is supported by current Ollama and llama.cpp OpenAI-compatible servers. If CYPHER runs in a cloud container, `127.0.0.1` means that container—not the owner's Android phone or another computer. Do not expose an unauthenticated inference server to the public internet.
+
 ## Current limitations
 
 This is an early, testable MVP foundation rather than a finished production assistant. Remaining work includes:
