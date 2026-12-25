@@ -1,0 +1,89 @@
+"""Tests for environment-driven multi-provider model registration."""
+import json
+
+import pytest
+
+from backend.app.model_provider_config import (
+    ModelProviderConfigError,
+    build_model_router_from_env,
+)
+from backend.app.model_router import ModelRequest
+
+
+class FakeResponse:
+    def __init__(self, content):
+        self.content = content
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, size=-1):
+        return self.content[:size]
+
+
+def provider_env(provider_id, *, model, key_env, priority, base_url="https://models.example.test/v1"):
+    prefix = f"CYPHER_MODEL_{provider_id}_"
+    return {
+        prefix + "BASE_URL": base_url,
+        prefix + "NAME": model,
+        prefix + "API_KEY_ENV": key_env,
+        prefix + "PRIORITY": str(priority),
+        prefix + "CAPABILITIES": "general,planning",
+    }
+
+
+def test_empty_provider_configuration_returns_empty_router():
+    router = build_model_router_from_env({})
+    with pytest.raises(LookupError):
+        router.route(ModelRequest(task="general", prompt="hello"))
+
+
+def test_registers_multiple_providers_and_falls_back(monkeypatch):
+    values = {"CYPHER_MODEL_PROVIDERS": "PRIMARY,BACKUP"}
+    values.update(provider_env("PRIMARY", model="primary-model", key_env="MISSING_PRIMARY_KEY", priority=10))
+    values.update(provider_env("BACKUP", model="backup-model", key_env="BACKUP_KEY", priority=1))
+    monkeypatch.setenv("BACKUP_KEY", "test-backup-secret")
+
+    def fake_urlopen(request, timeout):
+        body = json.dumps(
+            {"choices": [{"message": {"content": "backup answer"}}]}
+        ).encode()
+        return FakeResponse(body)
+
+    monkeypatch.setattr(
+        "backend.app.providers.openai_compatible.urlopen", fake_urlopen
+    )
+    router = build_model_router_from_env(values)
+    result = router.route(ModelRequest(task="general", prompt="hello"))
+
+    assert result.provider == "backup"
+    assert result.model == "backup-model"
+    assert result.content == "backup answer"
+    assert [attempt.status for attempt in result.attempts] == ["failed", "success"]
+
+
+def test_invalid_or_duplicate_provider_ids_are_rejected():
+    with pytest.raises(ModelProviderConfigError):
+        build_model_router_from_env({"CYPHER_MODEL_PROVIDERS": "primary, bad id"})
+    with pytest.raises(ModelProviderConfigError):
+        build_model_router_from_env({"CYPHER_MODEL_PROVIDERS": "PRIMARY,primary"})
+
+
+def test_missing_provider_configuration_is_rejected():
+    with pytest.raises(ModelProviderConfigError, match="BASE_URL, NAME, and API_KEY_ENV"):
+        build_model_router_from_env({"CYPHER_MODEL_PROVIDERS": "PRIMARY"})
+
+
+def test_invalid_capability_and_priority_are_rejected():
+    values = {"CYPHER_MODEL_PROVIDERS": "PRIMARY"}
+    values.update(provider_env("PRIMARY", model="model", key_env="KEY", priority="not-an-int"))
+    with pytest.raises(ModelProviderConfigError, match="PRIORITY"):
+        build_model_router_from_env(values)
+
+    values["CYPHER_MODEL_PRIMARY_PRIORITY"] = "1"
+    values["CYPHER_MODEL_PRIMARY_CAPABILITIES"] = "planning,invalid capability"
+    with pytest.raises(ModelProviderConfigError, match="CAPABILITIES"):
+        build_model_router_from_env(values)
