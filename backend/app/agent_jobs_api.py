@@ -1,5 +1,6 @@
 """Authenticated API for submitting and inspecting background agent jobs."""
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -10,6 +11,7 @@ from .job_queue import EncryptedJobQueue, JobQueueConfigurationError
 class AgentJobCreateRequest(BaseModel):
     goal: str = Field(min_length=1, max_length=4_000)
     max_attempts: int = Field(default=3, ge=1, le=10)
+    run_at: datetime | None = None
 
 
 def create_agent_jobs_router(
@@ -38,12 +40,29 @@ def create_agent_jobs_router(
     ) -> dict:
         if not request.goal.strip():
             raise HTTPException(status_code=422, detail="Goal cannot be blank.")
+        scheduled_at = request.run_at
+        if scheduled_at is not None:
+            if scheduled_at.tzinfo is None or scheduled_at.utcoffset() is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="run_at must include a timezone offset.",
+                )
+            now = datetime.now(timezone.utc)
+            scheduled_at = scheduled_at.astimezone(timezone.utc)
+            if scheduled_at <= now:
+                raise HTTPException(status_code=422, detail="run_at must be in the future.")
+            if scheduled_at > now + timedelta(days=365):
+                raise HTTPException(
+                    status_code=422,
+                    detail="run_at cannot be more than 365 days in the future.",
+                )
         queue = queue_for_request()
         job = queue.enqueue(
             owner_id,
             "agent.run",
             {"goal": request.goal},
             max_attempts=request.max_attempts,
+            available_at=scheduled_at,
         )
         return _serialize(job)
 
