@@ -99,7 +99,7 @@ def test_standalone_worker_processes_persisted_agent_jobs(tmp_path, monkeypatch)
     monkeypatch.setattr(
         worker_main,
         "run_agent_goal",
-        lambda owner_id, goal, database_path: {
+        lambda owner_id, goal, database_path, **_kwargs: {
             "owner": owner_id,
             "goal": goal,
             "status": "succeeded",
