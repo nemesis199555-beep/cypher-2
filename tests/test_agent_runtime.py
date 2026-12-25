@@ -106,3 +106,38 @@ def test_tool_catalog_exposes_descriptions_and_json_schemas_only():
     assert catalog[0]["description"] == "Search the current owner's saved notes."
     assert catalog[0]["input_schema"]["required"] == ["query"]
     assert "handler" not in catalog[0]
+
+
+def test_tool_arguments_are_validated_against_registered_schema():
+    runtime = AgentRuntime(granted_capabilities={"notes.write"})
+    runtime.register(
+        ToolSpec(
+            name="notes.create",
+            capability="notes.write",
+            handler=lambda args: args["text"],
+            input_schema={
+                "type": "object",
+                "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 20}},
+                "required": ["text"],
+                "additionalProperties": False,
+            },
+        )
+    )
+
+    assert runtime.execute("notes.create", {"text": "hello"}).result == "hello"
+    with pytest.raises(ValueError, match="Required"):
+        runtime.execute("notes.create", {})
+    with pytest.raises(ValueError, match="Unexpected"):
+        runtime.execute("notes.create", {"text": "hello", "extra": True})
+    with pytest.raises(ValueError, match="invalid type"):
+        runtime.execute("notes.create", {"text": 123})
+
+
+def test_tool_catalog_marks_capability_grants():
+    runtime = AgentRuntime(granted_capabilities={"notes.read"})
+    runtime.register(ToolSpec("notes.search", "notes.read", lambda _args: []))
+    runtime.register(ToolSpec("notes.delete", "notes.write", lambda _args: None))
+
+    catalog = {item["name"]: item for item in runtime.tool_catalog}
+    assert catalog["notes.search"]["capability_granted"] is True
+    assert catalog["notes.delete"]["capability_granted"] is False
