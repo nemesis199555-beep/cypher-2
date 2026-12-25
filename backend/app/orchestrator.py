@@ -117,10 +117,11 @@ class AgentOrchestrator:
         synthesis_error = None
 
         if self._synthesize and outcome.results:
+            plan_steps = {item.step_id: item for item in plan.steps}
             evidence = [
                 {
                     "step_id": step.step_id,
-                    "tool_name": by_id[step.step_id].tool_name,
+                    "tool_name": plan_steps[step.step_id].tool_name,
                     "status": step.status,
                     "result": step.result if step.status == "succeeded" else None,
                     "error_type": step.error_type,
