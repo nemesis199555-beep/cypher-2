@@ -50,11 +50,15 @@ class GeminiGenerateContentAdapter:
                 f"Missing API credential environment variable: {self._api_key_env}"
             )
 
-        payload = {
-            "contents": [
-                {"role": "user", "parts": [{"text": request.prompt}]}
-            ]
-        }
+        contents = [
+            {
+                "role": "model" if message["role"] == "assistant" else "user",
+                "parts": [{"text": message["content"]}],
+            }
+            for message in request.history
+        ]
+        contents.append({"role": "user", "parts": [{"text": request.prompt}]})
+        payload = {"contents": contents}
         if request.system_prompt:
             payload["systemInstruction"] = {
                 "parts": [{"text": request.system_prompt}]
