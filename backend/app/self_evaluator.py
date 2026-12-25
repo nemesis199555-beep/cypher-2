@@ -30,7 +30,7 @@ class SelfEvaluator:
         failed = sum(step.status == "failed" for step in outcome.steps)
         blocked = sum(step.status == "blocked" for step in outcome.steps)
         total = len(outcome.steps)
-        score = round((completed / total) * 100) if total else 0
+        score = max(0, (round((completed / total) * 100) if total else 0) - 15 * len(warnings))
 
         warnings: list[str] = []
         by_id = {step.step_id: step for step in plan.steps}
