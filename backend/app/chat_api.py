@@ -1,0 +1,103 @@
+"""Authenticated chat endpoint backed by CYPHER's multi-provider model router."""
+import os
+from typing import Any, Callable, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+
+from .model_provider_config import ModelProviderConfigError, build_model_router_from_env
+from .model_router import ModelRequest
+
+
+class ChatRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=20_000)
+    task: Literal["general", "planning", "coding", "research"] = "general"
+    system_prompt: str = Field(default="", max_length=4_000)
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+def create_chat_router(*, current_user_dependency: Callable) -> APIRouter:
+    router = APIRouter(prefix="/v1/chat", tags=["chat"])
+
+    @router.post("")
+    def chat(
+        request: ChatRequest,
+        _owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        if not request.prompt.strip():
+            raise HTTPException(status_code=422, detail="Prompt cannot be blank.")
+        parameters = _validate_parameters(request.parameters)
+        try:
+            model_router = build_model_router_from_env()
+        except (ModelProviderConfigError, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Model provider configuration is invalid.",
+            ) from None
+
+        try:
+            result = model_router.route(
+                ModelRequest(
+                    task=request.task,
+                    prompt=request.prompt,
+                    system_prompt=request.system_prompt,
+                    parameters=parameters,
+                )
+            )
+        except LookupError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No configured model supports this task.",
+            ) from None
+        except RuntimeError:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="All configured model providers failed.",
+            ) from None
+
+        return {
+            "provider": result.provider,
+            "model": result.model,
+            "content": result.content,
+            "attempts": [
+                {
+                    "provider": attempt.provider,
+                    "model": attempt.model,
+                    "status": attempt.status,
+                    "error_type": attempt.error,
+                    "timestamp": attempt.timestamp,
+                }
+                for attempt in result.attempts
+            ],
+        }
+
+    return router
+
+
+def _validate_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
+    allowed = {"temperature", "top_p", "max_tokens", "seed"}
+    if set(parameters) - allowed:
+        raise HTTPException(status_code=422, detail="Unsupported model parameter.")
+
+    clean: dict[str, Any] = {}
+    if "temperature" in parameters:
+        value = parameters["temperature"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 2:
+            raise HTTPException(status_code=422, detail="temperature must be between 0 and 2.")
+        clean["temperature"] = float(value)
+    if "top_p" in parameters:
+        value = parameters["top_p"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+            raise HTTPException(status_code=422, detail="top_p must be greater than 0 and at most 1.")
+        clean["top_p"] = float(value)
+    if "max_tokens" in parameters:
+        value = parameters["max_tokens"]
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 8192:
+            raise HTTPException(status_code=422, detail="max_tokens must be an integer from 1 to 8192.")
+        clean["max_tokens"] = value
+    if "seed" in parameters:
+        value = parameters["seed"]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise HTTPException(status_code=422, detail="seed must be an integer.")
+        clean["seed"] = value
+    return clean
