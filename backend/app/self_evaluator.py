@@ -30,8 +30,6 @@ class SelfEvaluator:
         failed = sum(step.status == "failed" for step in outcome.steps)
         blocked = sum(step.status == "blocked" for step in outcome.steps)
         total = len(outcome.steps)
-        score = max(0, (round((completed / total) * 100) if total else 0) - 15 * len(warnings))
-
         warnings: list[str] = []
         by_id = {step.step_id: step for step in plan.steps}
         for result in outcome.steps:
@@ -46,6 +44,8 @@ class SelfEvaluator:
                 warnings.append(f"Research step {result.step_id} returned no sources.")
             elif isinstance(result.result, str) and not result.result.strip():
                 warnings.append(f"Step {result.step_id} returned empty text.")
+
+        score = max(0, (round((completed / total) * 100) if total else 0) - 15 * len(warnings))
 
         if completed == total and not warnings:
             status = "passed"
