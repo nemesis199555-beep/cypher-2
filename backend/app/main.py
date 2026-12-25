@@ -105,7 +105,12 @@ app.include_router(
         database_path=lambda: settings.database_path,
     )
 )
-app.include_router(create_chat_router(current_user_dependency=bearer_user_id))
+app.include_router(
+    create_chat_router(
+        current_user_dependency=bearer_user_id,
+        database_path=lambda: settings.database_path,
+    )
+)
 app.include_router(
     create_agent_router(
         current_user_dependency=bearer_user_id,
