@@ -3,6 +3,7 @@
 Works with providers exposing the OpenAI-compatible /chat/completions contract.
 Credentials are read from the process environment and are never stored in source.
 """
+import ipaddress
 import json
 import os
 from urllib.error import HTTPError, URLError
@@ -22,18 +23,31 @@ class OpenAICompatibleAdapter:
         *,
         base_url: str,
         model: str,
-        api_key_env: str,
+        api_key_env: str | None,
         timeout_seconds: float = 30.0,
         max_response_bytes: int = 2_000_000,
+        allow_local_http: bool = False,
     ) -> None:
         parsed = urlparse(base_url)
-        if parsed.scheme != "https" or not parsed.netloc:
-            raise ProviderConfigurationError("Provider base_url must be an HTTPS URL.")
+        hostname = (parsed.hostname or "").lower()
+        is_loopback = hostname == "localhost"
+        try:
+            is_loopback = is_loopback or ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            pass
+        if not parsed.netloc or parsed.username or parsed.password:
+            raise ProviderConfigurationError("Provider base_url must be a valid URL without credentials.")
+        if parsed.scheme != "https" and not (
+            allow_local_http and parsed.scheme == "http" and is_loopback
+        ):
+            raise ProviderConfigurationError("Provider base_url must use HTTPS; HTTP is allowed only for an explicitly enabled loopback endpoint.")
+        if not api_key_env and not is_loopback:
+            raise ProviderConfigurationError("An API key environment variable is required for non-loopback providers.")
         if parsed.query or parsed.fragment:
             raise ProviderConfigurationError("Provider base_url cannot include query or fragment.")
         if not model or model.strip() != model:
             raise ProviderConfigurationError("A valid provider model name is required.")
-        if not api_key_env or not api_key_env.replace("_", "").isalnum():
+        if api_key_env is not None and api_key_env and not api_key_env.replace("_", "").isalnum():
             raise ProviderConfigurationError("api_key_env must be an environment variable name.")
         if timeout_seconds <= 0:
             raise ProviderConfigurationError("timeout_seconds must be positive.")
@@ -42,13 +56,13 @@ class OpenAICompatibleAdapter:
 
         self._endpoint = base_url.rstrip("/") + "/chat/completions"
         self._model = model
-        self._api_key_env = api_key_env
+        self._api_key_env = api_key_env or None
         self._timeout_seconds = timeout_seconds
         self._max_response_bytes = max_response_bytes
 
     def __call__(self, request: ModelRequest) -> str:
-        api_key = os.getenv(self._api_key_env, "")
-        if not api_key:
+        api_key = os.getenv(self._api_key_env, "") if self._api_key_env else ""
+        if self._api_key_env and not api_key:
             raise ProviderConfigurationError(
                 f"Missing API credential environment variable: {self._api_key_env}"
             )
@@ -69,14 +83,16 @@ class OpenAICompatibleAdapter:
                 payload[name] = value
 
         encoded = json.dumps(payload).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
         http_request = Request(
             self._endpoint,
             data=encoded,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
+            headers=headers,
             method="POST",
         )
 
