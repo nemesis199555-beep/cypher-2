@@ -81,3 +81,26 @@ def test_invalid_requests_and_model_specs_are_rejected():
         router.register(ModelSpec("provider", "model", frozenset(), lambda _r: "ok"))
     with pytest.raises(ValueError):
         router.register(ModelSpec("provider name", "model", frozenset({"general"}), lambda _r: "ok"))
+
+
+def test_model_router_rejects_malformed_or_oversized_history():
+    router = ModelRouter()
+    router.register(
+        ModelSpec("provider", "model", frozenset({"general"}), lambda _r: "ok")
+    )
+    with pytest.raises(ValueError, match="history"):
+        router.route(
+            ModelRequest(
+                task="general",
+                prompt="hello",
+                history=({"role": "system", "content": "not allowed"},),
+            )
+        )
+    with pytest.raises(ValueError, match="history"):
+        router.route(
+            ModelRequest(
+                task="general",
+                prompt="hello",
+                history=tuple({"role": "user", "content": "x"} for _ in range(41)),
+            )
+        )
