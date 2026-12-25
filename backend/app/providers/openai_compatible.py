@@ -8,7 +8,9 @@ import json
 import os
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from .http import safe_urlopen
 
 from ..model_router import ModelRequest
 
@@ -97,7 +99,7 @@ class OpenAICompatibleAdapter:
         )
 
         try:
-            with urlopen(http_request, timeout=self._timeout_seconds) as response:
+            with safe_urlopen(http_request, timeout=self._timeout_seconds) as response:
                 raw = response.read(self._max_response_bytes + 1)
         except HTTPError as exc:
             # Do not include provider response bodies; they can echo sensitive data.
