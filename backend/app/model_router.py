@@ -55,15 +55,23 @@ class ModelRouter:
         return tuple(self._audit)
 
     def register(self, spec: ModelSpec) -> None:
-        if not spec.provider.strip() or not spec.model.strip():
-            raise ValueError("Provider and model names are required.")
-        if not spec.capabilities:
-            raise ValueError("At least one model capability is required.")
-        if not callable(spec.adapter):
-            raise TypeError("Model adapter must be callable.")
-        self._models[(spec.provider, spec.model)] = spec
+        self._validate_spec(spec)
+        key = (spec.provider, spec.model)
+        if key in self._models:
+            raise ValueError(f"Model is already registered: {spec.provider}/{spec.model}")
+        self._models[key] = spec
+
+    def replace(self, spec: ModelSpec) -> None:
+        """Explicitly replace an existing provider/model configuration."""
+        self._validate_spec(spec)
+        key = (spec.provider, spec.model)
+        if key not in self._models:
+            raise LookupError(f"Unknown model: {spec.provider}/{spec.model}")
+        self._models[key] = spec
 
     def set_enabled(self, provider: str, model: str, enabled: bool) -> None:
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a boolean.")
         key = (provider, model)
         if key not in self._models:
             raise LookupError(f"Unknown model: {provider}/{model}")
@@ -78,8 +86,10 @@ class ModelRouter:
         )
 
     def route(self, request: ModelRequest) -> ModelResult:
-        if not request.task.strip() or not request.prompt.strip():
-            raise ValueError("Task and prompt are required.")
+        if not isinstance(request.task, str) or not request.task.strip():
+            raise ValueError("Task is required.")
+        if not isinstance(request.prompt, str) or not request.prompt.strip():
+            raise ValueError("Prompt is required.")
 
         candidates = sorted(
             (
@@ -98,11 +108,13 @@ class ModelRouter:
                 if not isinstance(content, str) or not content.strip():
                     raise ValueError("Model adapter returned an empty or non-text response.")
             except Exception as exc:
+                # Exception messages can contain prompts, credentials, or provider
+                # payloads. Keep only the exception class in the audit trail.
                 attempt = RouteAttempt(
                     provider=spec.provider,
                     model=spec.model,
                     status="failed",
-                    error=f"{type(exc).__name__}: {exc}"[:500],
+                    error=type(exc).__name__,
                     timestamp=datetime.now(timezone.utc).isoformat(),
                 )
                 attempts.append(attempt)
@@ -127,5 +139,33 @@ class ModelRouter:
 
         raise RuntimeError(
             "All eligible model providers failed: "
-            + "; ".join(f"{a.provider}/{a.model}: {a.error}" for a in attempts)
+            + "; ".join(
+                f"{attempt.provider}/{attempt.model}: {attempt.error}"
+                for attempt in attempts
+            )
         )
+
+    @staticmethod
+    def _validate_spec(spec: ModelSpec) -> None:
+        for label, value in (("provider", spec.provider), ("model", spec.model)):
+            if (
+                not isinstance(value, str)
+                or not value
+                or value.strip() != value
+                or any(character.isspace() for character in value)
+            ):
+                raise ValueError(f"{label} must be a non-empty token without whitespace.")
+        if not spec.capabilities or any(
+            not isinstance(capability, str)
+            or not capability
+            or capability.strip() != capability
+            or any(character.isspace() for character in capability)
+            for capability in spec.capabilities
+        ):
+            raise ValueError("At least one valid model capability is required.")
+        if not callable(spec.adapter):
+            raise TypeError("Model adapter must be callable.")
+        if not isinstance(spec.priority, int):
+            raise TypeError("Model priority must be an integer.")
+        if not isinstance(spec.enabled, bool):
+            raise TypeError("Model enabled flag must be a boolean.")
