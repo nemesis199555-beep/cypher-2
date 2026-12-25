@@ -232,7 +232,7 @@ class EncryptedJobQueue:
             except Exception:
                 db.rollback()
                 raise
-        return self.get(owner_id, job_id)  # type: ignore[return-value>
+        return self.get(owner_id, job_id)  # type: ignore[return-value]
 
     def complete(self, job_id: str, worker_id: str, result: Any) -> JobRecord:
         result_bytes = self._json_bytes(result, self.MAX_RESULT_BYTES, "result")
