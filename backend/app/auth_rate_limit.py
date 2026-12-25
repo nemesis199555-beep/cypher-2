@@ -102,6 +102,9 @@ def clear_account_login_failures(
     client_ip: str,
     secret: str,
 ) -> None:
-    account_key, _limit = _buckets(email, client_ip, secret)[1]
-    db.execute("DELETE FROM auth_login_limits WHERE bucket_key = ?", (account_key,))
+    account_keys = [bucket_key for bucket_key, _limit in _buckets(email, client_ip, secret)[1:]]
+    db.executemany(
+        "DELETE FROM auth_login_limits WHERE bucket_key = ?",
+        ((bucket_key,) for bucket_key in account_keys),
+    )
     db.commit()
