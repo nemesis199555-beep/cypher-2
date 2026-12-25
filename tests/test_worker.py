@@ -156,3 +156,68 @@ def test_worker_rejects_invalid_retry_backoff_settings(queue):
             retry_base_seconds=20,
             retry_max_seconds=10,
         )
+
+
+
+def test_worker_reclaims_expired_agent_job_and_forwards_saved_checkpoint(
+    tmp_path, monkeypatch
+):
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+
+    from backend.app import worker_main
+
+    monkeypatch.setenv(
+        "CYPHER_MEMORY_KEY", base64.urlsafe_b64encode(b"r" * 32).decode()
+    )
+    database_path = str(tmp_path / "resume-worker.sqlite3")
+    monkeypatch.setenv("DATABASE_PATH", database_path)
+
+    queue = EncryptedJobQueue(database_path)
+    job = queue.enqueue("owner-a", "agent.run", {"goal": "resume this task"})
+    first_claim = queue.claim_next("worker-old", lease_seconds=5)
+    checkpoint = {
+        "step-one": {
+            "step_id": "step-one",
+            "status": "succeeded",
+            "result": {"saved": "private-progress"},
+            "error_type": None,
+            "timestamp": "2026-12-25T00:00:00+00:00",
+        }
+    }
+    queue.save_checkpoint(job.job_id, "worker-old", checkpoint)
+
+    with sqlite3.connect(database_path) as db:
+        db.execute(
+            "UPDATE agent_jobs SET lease_expires_at = ? WHERE job_id = ?",
+            (
+                (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(),
+                job.job_id,
+            ),
+        )
+        db.commit()
+
+    captured = {}
+
+    def resume_agent(owner_id, goal, path, **kwargs):
+        captured["owner_id"] = owner_id
+        captured["goal"] = goal
+        captured["database_path"] = path
+        captured["resume_from"] = kwargs["resume_from"]
+        return {"status": "succeeded", "resumed": True}
+
+    monkeypatch.setattr(worker_main, "run_agent_goal", resume_agent)
+    monkeypatch.setenv("CYPHER_WORKER_ID", "worker-new")
+
+    worker = worker_main.build_worker()
+    assert worker.run_once() is True
+
+    completed = queue.get("owner-a", job.job_id)
+    assert completed.status == "succeeded"
+    assert completed.attempts == 2
+    assert captured == {
+        "owner_id": "owner-a",
+        "goal": "resume this task",
+        "database_path": database_path,
+        "resume_from": checkpoint,
+    }
