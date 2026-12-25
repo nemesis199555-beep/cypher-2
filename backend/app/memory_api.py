@@ -17,13 +17,14 @@ class MemoryCreateRequest(BaseModel):
 def create_memory_router(
     *,
     current_user_dependency: Callable,
-    database_path: str,
+    database_path: str | Callable[[], str],
 ) -> APIRouter:
     router = APIRouter(prefix="/v1/memory", tags=["memory"])
 
     def store_for_request() -> EncryptedMemoryStore:
         try:
-            store = EncryptedMemoryStore(database_path)
+            path = database_path() if callable(database_path) else database_path
+            store = EncryptedMemoryStore(path)
             store.initialize()
             return store
         except MemoryConfigurationError:
