@@ -1,4 +1,6 @@
 """Integration tests for the CYPHER authentication API."""
+import base64
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -8,6 +10,10 @@ from backend.app.config import Settings
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    monkeypatch.setenv(
+        "CYPHER_MEMORY_KEY",
+        base64.urlsafe_b64encode(b"z" * 32).decode(),
+    )
     monkeypatch.setattr(
         main,
         "settings",
@@ -72,3 +78,27 @@ def test_invalid_login_and_missing_bearer_are_rejected(client):
 
     missing_token = client.get("/v1/auth/me")
     assert missing_token.status_code == 401
+
+
+
+def test_authenticated_user_can_use_persistent_memory_endpoints(client):
+    credentials = {"email": "memory@example.com", "password": "a-strong-password-123"}
+    registered = client.post("/v1/auth/register", json=credentials)
+    assert registered.status_code == 201
+    token = registered.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = client.post(
+        "/v1/memory",
+        headers=headers,
+        json={"content": "Remember the project name is CYPHER.", "tags": ["project"]},
+    )
+    assert created.status_code == 201
+    memory_id = created.json()["memory_id"]
+
+    fetched = client.get(f"/v1/memory/{memory_id}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["content"] == "Remember the project name is CYPHER."
+
+    anonymous = client.get(f"/v1/memory/{memory_id}")
+    assert anonymous.status_code == 401
