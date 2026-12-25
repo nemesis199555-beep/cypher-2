@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "CYPHER — سایفر",
+  "short_name": "CYPHER",
+  "description": "دستیار هوش مصنوعی شخصی",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0e14",
+  "theme_color": "#10141d",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
