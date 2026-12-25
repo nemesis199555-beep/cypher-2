@@ -51,14 +51,20 @@ def configure_model(monkeypatch, response_content, *, capabilities="memory.read,
     monkeypatch.setenv("CYPHER_MODEL_PRIMARY_BASE_URL", "https://models.example.test/v1")
     monkeypatch.setenv("CYPHER_MODEL_PRIMARY_NAME", "planner-model")
     monkeypatch.setenv("CYPHER_MODEL_PRIMARY_API_KEY_ENV", "PLANNER_KEY")
-    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_CAPABILITIES", "planning")
+    monkeypatch.setenv("CYPHER_MODEL_PRIMARY_CAPABILITIES", "general,planning")
     monkeypatch.setenv("CYPHER_MODEL_PRIMARY_PRIORITY", "10")
     monkeypatch.setenv("PLANNER_KEY", "test-secret")
 
-    def fake_urlopen(_request, timeout):
+    def fake_urlopen(request, timeout):
+        payload = json.loads(request.data.decode())
+        system = next(
+            (item["content"] for item in payload["messages"] if item["role"] == "system"),
+            "",
+        )
+        content = response_content if "task planner" in system else "Synthesized answer grounded in tool results."
         return FakeResponse(
             json.dumps(
-                {"choices": [{"message": {"content": response_content}}]}
+                {"choices": [{"message": {"content": content}}]}
             ).encode()
         )
 
@@ -103,6 +109,7 @@ def test_agent_saves_and_searches_owner_memory(client, monkeypatch):
     assert data["status"] == "succeeded"
     assert data["evaluation"]["status"] == "passed"
     assert data["evaluation"]["score"] == 100
+    assert data["final_response"] == "Synthesized answer grounded in tool results."
     assert data["steps"][1]["result"][0]["content"] == "Project codename is CYPHER"
 
 
