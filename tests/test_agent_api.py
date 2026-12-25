@@ -158,3 +158,38 @@ def test_agent_rejects_invalid_plan_from_model(client, monkeypatch):
         "/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": "do something"}
     )
     assert response.status_code == 502
+
+
+def test_agent_can_search_web_when_key_and_capability_are_configured(client, monkeypatch):
+    goal = "Research CYPHER architecture"
+    configure_model(
+        monkeypatch,
+        plan(goal, [step("search", "web.search", {"query": "CYPHER AI agent architecture"})]),
+        capabilities="memory.read,web.search",
+    )
+    monkeypatch.setenv("TAVILY_API_KEY", "tavily-test-secret")
+
+    def fake_search(_request, timeout):
+        return FakeResponse(
+            json.dumps(
+                {
+                    "results": [
+                        {
+                            "title": "Architecture guide",
+                            "url": "https://example.test/architecture",
+                            "content": "A useful architecture source.",
+                            "score": 0.9,
+                        }
+                    ]
+                }
+            ).encode()
+        )
+
+    monkeypatch.setattr("backend.app.research_tool.urlopen", fake_search)
+    response = client.post(
+        "/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": goal}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["steps"][0]["result"][0]["title"] == "Architecture guide"
