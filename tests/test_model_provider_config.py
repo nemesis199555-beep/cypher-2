@@ -87,3 +87,31 @@ def test_invalid_capability_and_priority_are_rejected():
     values["CYPHER_MODEL_PRIMARY_CAPABILITIES"] = "planning,invalid capability"
     with pytest.raises(ModelProviderConfigError, match="CAPABILITIES"):
         build_model_router_from_env(values)
+
+
+def test_provider_registry_supports_native_anthropic_protocol(monkeypatch):
+    values = {"CYPHER_MODEL_PROVIDERS": "CLAUDE"}
+    values.update(provider_env("CLAUDE", model="claude-test", key_env="CLAUDE_KEY", priority=5,
+                              base_url="https://api.anthropic.com"))
+    values["CYPHER_MODEL_CLAUDE_PROTOCOL"] = "anthropic"
+    monkeypatch.setenv("CLAUDE_KEY", "claude-secret")
+
+    def fake_urlopen(_request, timeout):
+        return FakeResponse(
+            json.dumps({"content": [{"type": "text", "text": "native Claude"}]}).encode()
+        )
+
+    monkeypatch.setattr("backend.app.providers.anthropic.urlopen", fake_urlopen)
+    router = build_model_router_from_env(values)
+    result = router.route(ModelRequest(task="general", prompt="hello"))
+
+    assert result.provider == "claude"
+    assert result.content == "native Claude"
+
+
+def test_unknown_provider_protocol_is_rejected():
+    values = {"CYPHER_MODEL_PROVIDERS": "PRIMARY"}
+    values.update(provider_env("PRIMARY", model="model", key_env="KEY", priority=1))
+    values["CYPHER_MODEL_PRIMARY_PROTOCOL"] = "unknown"
+    with pytest.raises(ModelProviderConfigError, match="PROTOCOL"):
+        build_model_router_from_env(values)
