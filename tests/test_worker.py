@@ -221,3 +221,28 @@ def test_worker_reclaims_expired_agent_job_and_forwards_saved_checkpoint(
         "database_path": database_path,
         "resume_from": checkpoint,
     }
+
+
+def test_worker_dispatches_due_recurring_schedule_before_claiming(queue, tmp_path):
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+
+    schedule = queue.create_recurring_schedule(
+        "owner-a", "scheduled worker task", interval_seconds=3600,
+    )
+    with sqlite3.connect(queue._database_path) as db:
+        db.execute(
+            "UPDATE recurring_agent_schedules SET next_run_at = ? WHERE schedule_id = ?",
+            ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), schedule["schedule_id"]),
+        )
+        db.commit()
+
+    processed = []
+    worker = JobWorker(
+        queue=queue,
+        worker_id="recurring-worker",
+        handlers={"agent.run": lambda job: processed.append(job.payload["goal"]) or {"ok": True}},
+    )
+    assert worker.run_once() is True
+    assert processed == ["scheduled worker task"]
+    assert queue.list_for_owner("owner-a")[0].status == "succeeded"
