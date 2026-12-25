@@ -121,3 +121,21 @@ def test_chat_route_is_mounted_and_requires_valid_account(client):
     )
     assert response.status_code == 503
     assert response.json()["detail"] == "No configured model supports this task."
+
+
+def test_agent_route_is_mounted_and_requires_valid_account(client):
+    anonymous = client.post("/v1/agent/run", json={"goal": "hello"})
+    assert anonymous.status_code == 401
+
+    registered = client.post(
+        "/v1/auth/register",
+        json={"email": "agent@example.com", "password": "a-strong-password-123"},
+    )
+    token = registered.json()["access_token"]
+    response = client.post(
+        "/v1/agent/run",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"goal": "hello"},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "No configured model supports agent planning."
