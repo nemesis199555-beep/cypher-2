@@ -207,6 +207,7 @@ def test_planner_receives_only_registered_tool_metadata_and_schema():
     ).run(goal)
 
     assert "memory.search" in captured["system_prompt"]
+    assert '"capability_granted": true' in captured["system_prompt"]
     assert "Search this account's saved memories." in captured["system_prompt"]
     assert '"required": ["query"]' in captured["system_prompt"]
     assert "handler" not in captured["system_prompt"]
