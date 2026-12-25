@@ -1,0 +1,172 @@
+"""Connect model planning, dependency validation, and capability-checked tools."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from .agent_runtime import AgentRuntime
+from .model_router import ModelRequest, ModelRouter
+from .planner import Plan, PlanOutcome, PlanStep, TaskPlanner
+
+
+class PlanGenerationError(ValueError):
+    """The model did not return a valid, bounded tool plan."""
+
+
+@dataclass(frozen=True)
+class OrchestrationResult:
+    provider: str
+    model: str
+    plan: Plan
+    outcome: PlanOutcome
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise PlanGenerationError("Model plan contains duplicate JSON keys.")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value: str) -> None:
+    raise PlanGenerationError("Model plan contains a non-standard JSON number.")
+
+
+class AgentOrchestrator:
+    """Generate a strict JSON plan, validate it, then dispatch only registered tools.
+
+    Model output is treated as untrusted data. The orchestrator never executes
+    code from model text; it can only invoke tools already registered in the
+    supplied AgentRuntime and permitted by its capability grants/approval policy.
+    """
+
+    MAX_PLAN_BYTES = 64_000
+    MAX_STEPS = 25
+    MAX_ARGUMENT_BYTES = 16_000
+
+    def __init__(
+        self,
+        *,
+        model_router: ModelRouter,
+        planner: TaskPlanner,
+        runtime: AgentRuntime,
+    ) -> None:
+        self._model_router = model_router
+        self._planner = planner
+        self._runtime = runtime
+
+    def run(self, goal: str) -> OrchestrationResult:
+        if not isinstance(goal, str) or not goal.strip():
+            raise ValueError("A non-empty goal is required.")
+
+        response = self._model_router.route(
+            ModelRequest(
+                task="planning",
+                system_prompt=(
+                    "You are CYPHER's task planner. Return only one JSON object with "
+                    "exactly these top-level keys: goal, steps. Each step must have "
+                    "exactly these keys: step_id, description, tool_name, arguments, "
+                    "depends_on. Every step must call one registered tool by name. "
+                    "arguments must be a JSON object. depends_on must be an array of "
+                    "step_id strings. Do not include markdown, commentary, or code."
+                ),
+                prompt=(
+                    "Create a safe, minimal, dependency-aware tool plan for this goal. "
+                    "Do not invent tool names or claim tools are available. "
+                    f"GOAL:\n{goal}"
+                ),
+                parameters={"temperature": 0},
+            )
+        )
+        plan = self._parse_plan(response.content, goal)
+        self._planner.validate(plan)
+
+        def execute_step(step: PlanStep, dependency_results: Mapping[str, Any]) -> Any:
+            if not step.tool_name:
+                raise PlanGenerationError("Every executable plan step requires a tool.")
+            if "dependency_results" in step.arguments:
+                raise PlanGenerationError(
+                    "The dependency_results argument name is reserved by CYPHER."
+                )
+            arguments = dict(step.arguments)
+            arguments["dependency_results"] = dict(dependency_results)
+            execution = self._runtime.execute(step.tool_name, arguments)
+            return execution.result
+
+        outcome = self._planner.execute(plan, execute_step)
+        return OrchestrationResult(
+            provider=response.provider,
+            model=response.model,
+            plan=plan,
+            outcome=outcome,
+        )
+
+    def _parse_plan(self, content: str, requested_goal: str) -> Plan:
+        if not isinstance(content, str) or len(content.encode("utf-8")) > self.MAX_PLAN_BYTES:
+            raise PlanGenerationError("Model plan is missing or exceeds the size limit.")
+        try:
+            data = json.loads(
+                content,
+                object_pairs_hook=_unique_object,
+                parse_constant=_reject_constant,
+            )
+        except PlanGenerationError:
+            raise
+        except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
+            raise PlanGenerationError("Model did not return valid JSON.") from None
+
+        if not isinstance(data, dict) or set(data) != {"goal", "steps"}:
+            raise PlanGenerationError("Model plan must contain only goal and steps.")
+        if data["goal"] != requested_goal:
+            raise PlanGenerationError("Model plan goal does not match the requested goal.")
+        raw_steps = data["steps"]
+        if not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= self.MAX_STEPS:
+            raise PlanGenerationError("Model plan must contain between 1 and 25 steps.")
+
+        steps: list[PlanStep] = []
+        expected_keys = {"step_id", "description", "tool_name", "arguments", "depends_on"}
+        for raw in raw_steps:
+            if not isinstance(raw, dict) or set(raw) != expected_keys:
+                raise PlanGenerationError("A plan step has missing or unexpected fields.")
+            step_id = raw["step_id"]
+            description = raw["description"]
+            tool_name = raw["tool_name"]
+            arguments = raw["arguments"]
+            dependencies = raw["depends_on"]
+
+            if not isinstance(step_id, str) or not step_id.strip():
+                raise PlanGenerationError("Every plan step needs a step_id.")
+            if not isinstance(description, str) or not description.strip():
+                raise PlanGenerationError("Every plan step needs a description.")
+            if not isinstance(tool_name, str) or not tool_name.strip():
+                raise PlanGenerationError("Every plan step needs a tool_name.")
+            if not isinstance(arguments, dict):
+                raise PlanGenerationError("Tool arguments must be a JSON object.")
+            if not isinstance(dependencies, list) or any(
+                not isinstance(item, str) for item in dependencies
+            ):
+                raise PlanGenerationError("depends_on must be an array of step IDs.")
+
+            try:
+                encoded_arguments = json.dumps(
+                    arguments, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+                ).encode("utf-8")
+            except (TypeError, ValueError):
+                raise PlanGenerationError("Tool arguments must contain JSON values only.") from None
+            if len(encoded_arguments) > self.MAX_ARGUMENT_BYTES:
+                raise PlanGenerationError("Tool arguments exceed the size limit.")
+
+            steps.append(
+                PlanStep(
+                    step_id=step_id,
+                    description=description,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    depends_on=tuple(dependencies),
+                )
+            )
+
+        return Plan(goal=requested_goal, steps=tuple(steps))
