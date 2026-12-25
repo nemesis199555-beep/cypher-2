@@ -14,6 +14,7 @@ def client(tmp_path, monkeypatch):
         "CYPHER_MEMORY_KEY",
         base64.urlsafe_b64encode(b"z" * 32).decode(),
     )
+    monkeypatch.delenv("CYPHER_MODEL_PROVIDERS", raising=False)
     monkeypatch.setattr(
         main,
         "settings",
@@ -102,3 +103,21 @@ def test_authenticated_user_can_use_persistent_memory_endpoints(client):
 
     anonymous = client.get(f"/v1/memory/{memory_id}")
     assert anonymous.status_code == 401
+
+
+def test_chat_route_is_mounted_and_requires_valid_account(client):
+    anonymous = client.post("/v1/chat", json={"prompt": "hello"})
+    assert anonymous.status_code == 401
+
+    registered = client.post(
+        "/v1/auth/register",
+        json={"email": "chat@example.com", "password": "a-strong-password-123"},
+    )
+    token = registered.json()["access_token"]
+    response = client.post(
+        "/v1/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"prompt": "hello"},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "No configured model supports this task."
