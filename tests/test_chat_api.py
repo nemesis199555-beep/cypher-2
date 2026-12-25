@@ -154,3 +154,45 @@ def test_chat_returns_service_error_for_invalid_provider_configuration(client, m
     )
     assert response.status_code == 503
     assert "insecure.example" not in response.text
+
+
+def test_chat_persists_multi_turn_history_and_isolates_owners(client, monkeypatch):
+    configure_provider(monkeypatch)
+    monkeypatch.setenv("PRIMARY_KEY", "test-secret")
+    bodies = []
+
+    def fake_urlopen(request, timeout):
+        bodies.append(json.loads(request.data.decode()))
+        text = "first answer" if len(bodies) == 1 else "second answer"
+        return FakeResponse(
+            json.dumps({"choices": [{"message": {"content": text}}]}).encode()
+        )
+
+    monkeypatch.setattr(
+        "backend.app.providers.openai_compatible.urlopen", fake_urlopen
+    )
+    first = client.post(
+        "/v1/chat",
+        headers={"X-Owner": "owner-a"},
+        json={"prompt": "Remember this: the code is blue."},
+    )
+    assert first.status_code == 200
+    conversation_id = first.json()["conversation_id"]
+
+    second = client.post(
+        "/v1/chat",
+        headers={"X-Owner": "owner-a"},
+        json={"prompt": "What code did I say?", "conversation_id": conversation_id},
+    )
+    assert second.status_code == 200
+    assert len(bodies[1]["messages"]) == 3
+    assert bodies[1]["messages"][0]["content"] == "Remember this: the code is blue."
+    assert bodies[1]["messages"][1]["content"] == "first answer"
+    assert bodies[1]["messages"][2]["content"] == "What code did I say?"
+
+    foreign = client.post(
+        "/v1/chat",
+        headers={"X-Owner": "owner-b"},
+        json={"prompt": "read it", "conversation_id": conversation_id},
+    )
+    assert foreign.status_code == 404
