@@ -15,6 +15,12 @@ class EvolutionJournal:
             db.execute("CREATE TABLE IF NOT EXISTS evolution_proposals (proposal_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL, rationale TEXT NOT NULL, source_urls TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending_review', created_at TEXT NOT NULL)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_evolution_findings_owner ON evolution_findings(owner_id, created_at)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_evolution_proposals_owner ON evolution_proposals(owner_id, created_at)")
+            db.execute("""CREATE TABLE IF NOT EXISTS learning_evaluations (
+                run_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, status TEXT NOT NULL,
+                score INTEGER NOT NULL, completed_steps INTEGER NOT NULL,
+                failed_steps INTEGER NOT NULL, blocked_steps INTEGER NOT NULL,
+                warning_codes TEXT NOT NULL, created_at TEXT NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_learning_evaluations_owner ON learning_evaluations(owner_id, created_at)")
             db.commit()
     def record_findings(self, owner_id: str, findings: list[dict]) -> list[dict]:
         self._validate_owner(owner_id)
@@ -65,6 +71,58 @@ class EvolutionJournal:
         for row in rows:
             item = dict(row); item["source_urls"] = json.loads(item["source_urls"]); result.append(item)
         return result
+    def record_evaluation(self, owner_id: str, *, status: str, score: int,
+                         completed_steps: int, failed_steps: int, blocked_steps: int,
+                         warning_codes: list[str] | None = None) -> dict:
+        """Persist minimal owner-scoped metrics; never store prompts or model outputs."""
+        self._validate_owner(owner_id)
+        if status not in {"passed", "partial", "failed"}:
+            raise ValueError("Invalid evaluation status.")
+        metrics = (score, completed_steps, failed_steps, blocked_steps)
+        if any(isinstance(value, bool) or not isinstance(value, int) for value in metrics):
+            raise ValueError("Evaluation metrics must be integers.")
+        if not 0 <= score <= 100 or any(value < 0 for value in metrics[1:]):
+            raise ValueError("Evaluation metrics are outside their valid range.")
+        allowed = {"step_failed", "step_blocked", "empty_research", "empty_text"}
+        codes = warning_codes or []
+        if not isinstance(codes, list) or len(codes) > 100 or any(code not in allowed for code in codes):
+            raise ValueError("Evaluation warning codes are invalid.")
+        run_id = __import__("uuid").uuid4().hex
+        created_at = datetime.now(timezone.utc).isoformat()
+        with closing(self._connect()) as db:
+            db.execute("INSERT INTO learning_evaluations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (run_id, owner_id, status, score, completed_steps, failed_steps,
+                        blocked_steps, json.dumps(codes), created_at))
+            db.commit()
+        return {"run_id": run_id, "status": status, "score": score, "created_at": created_at}
+
+    def learning_summary(self, owner_id: str, limit: int = 30) -> dict:
+        """Summarize recent outcomes and recurring failure classes for this owner only."""
+        self._validate_owner(owner_id)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be 1 to 100.")
+        with closing(self._connect()) as db:
+            rows = db.execute("SELECT status, score, warning_codes, created_at FROM learning_evaluations WHERE owner_id=? ORDER BY created_at DESC LIMIT ?",
+                              (owner_id, limit)).fetchall()
+        if not rows:
+            return {"total_runs": 0, "average_score": None, "recent_average_score": None,
+                    "status_counts": {"passed": 0, "partial": 0, "failed": 0},
+                    "recurring_warnings": [], "last_run_at": None}
+        scores = [row["score"] for row in rows]
+        status_counts = {key: sum(row["status"] == key for row in rows) for key in ("passed", "partial", "failed")}
+        warning_counts = {}
+        for row in rows:
+            for code in json.loads(row["warning_codes"]):
+                warning_counts[code] = warning_counts.get(code, 0) + 1
+        recurring = sorted(warning_counts.items(), key=lambda item: (-item[1], item[0]))
+        recent_count = min(5, len(scores))
+        return {"total_runs": len(rows),
+                "average_score": round(sum(scores) / len(scores), 2),
+                "recent_average_score": round(sum(scores[:recent_count]) / recent_count, 2),
+                "status_counts": status_counts,
+                "recurring_warnings": [{"code": code, "count": count} for code, count in recurring],
+                "last_run_at": rows[0]["created_at"]}
+
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.database_path, timeout=10); db.row_factory = sqlite3.Row; return db
     @staticmethod
