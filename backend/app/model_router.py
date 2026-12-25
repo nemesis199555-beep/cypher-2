@@ -14,6 +14,7 @@ class ModelRequest:
     prompt: str
     system_prompt: str = ""
     parameters: Mapping[str, Any] | None = None
+    history: tuple[Mapping[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,18 @@ class ModelRouter:
             raise ValueError("Task is required.")
         if not isinstance(request.prompt, str) or not request.prompt.strip():
             raise ValueError("Prompt is required.")
+        if not isinstance(request.history, tuple) or len(request.history) > 40:
+            raise ValueError("Conversation history must be a tuple of at most 40 messages.")
+        for message in request.history:
+            if (
+                not isinstance(message, Mapping)
+                or set(message) != {"role", "content"}
+                or message["role"] not in {"user", "assistant"}
+                or not isinstance(message["content"], str)
+                or not message["content"].strip()
+                or len(message["content"]) > 20_000
+            ):
+                raise ValueError("Conversation history contains an invalid message.")
 
         candidates = sorted(
             (
