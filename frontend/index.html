@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10141d">
+  <meta name="description" content="CYPHER — دستیار هوش مصنوعی شخصی">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <title>CYPHER | سایفر</title>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="صفحه اصلی سایفر">
+        <span class="brand-mark">C</span>
+        <span><strong>CYPHER</strong><small>دستیار هوش مصنوعی شخصی</small></span>
+      </a>
+      <div class="top-actions">
+        <span id="connection-state" class="connection">آفلاین</span>
+        <button id="logout-button" class="ghost-button hidden" type="button">خروج</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="auth-panel" class="auth-panel panel">
+        <div class="auth-copy">
+          <p class="eyebrow">PERSONAL AI SYSTEM</p>
+          <h1>به سایفر خوش آمدی</h1>
+          <p>برای شروع وارد حساب خودت شو یا حساب جدید بساز.</p>
+        </div>
+        <form id="auth-form" class="stack-form">
+          <label for="email">ایمیل</label>
+          <input id="email" name="email" type="email" autocomplete="username" required maxlength="254" placeholder="you@example.com">
+          <label for="password">رمز عبور</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required placeholder="حداقل ۱۲ کاراکتر">
+          <div class="button-row">
+            <button class="primary-button" type="submit" data-auth-mode="login">ورود</button>
+            <button class="secondary-button" type="button" id="register-button">ساخت حساب</button>
+          </div>
+          <p id="auth-message" class="message" role="status"></p>
+        </form>
+      </section>
+
+      <section id="workspace" class="workspace hidden">
+        <aside class="sidebar panel">
+          <div class="profile-block">
+            <div class="avatar">C</div>
+            <div><strong>فضای کاری سایفر</strong><small id="account-label">حساب متصل</small></div>
+          </div>
+          <nav class="nav-list" aria-label="بخش‌ها">
+            <button class="nav-button active" data-view="chat-view" type="button">گفت‌وگو</button>
+            <button class="nav-button" data-view="agent-view" type="button">اجرای مأموریت</button>
+            <button class="nav-button" data-view="memory-view" type="button">حافظه</button>
+            <button class="nav-button" data-view="jobs-view" type="button">کارهای پس‌زمینه</button>
+          </nav>
+          <div class="sidebar-note">
+            <span class="status-dot"></span>
+            <span>اتصال امن به سرور</span>
+          </div>
+        </aside>
+
+        <section class="content-area">
+          <section id="chat-view" class="view panel">
+            <div class="view-heading">
+              <div><p class="eyebrow">CONVERSATION</p><h2>گفت‌وگو با سایفر</h2></div>
+              <span class="subtle">مدل‌ها از طریق مسیریاب انتخاب می‌شوند</span>
+            </div>
+            <div id="chat-history" class="chat-history" aria-live="polite">
+              <div class="empty-state"><span class="empty-icon">✦</span><strong>گفت‌وگو را شروع کن</strong><p>پیامت را بنویس. سایفر از مدل فعال و قابلیت‌های متصل استفاده می‌کند.</p></div>
+            </div>
+            <form id="chat-form" class="composer">
+              <select id="chat-task" aria-label="نوع درخواست">
+                <option value="general">عمومی</option>
+                <option value="planning">برنامه‌ریزی</option>
+                <option value="coding">کدنویسی</option>
+                <option value="research">تحقیق</option>
+              </select>
+              <textarea id="chat-prompt" rows="2" maxlength="20000" required placeholder="پیامت را اینجا بنویس..."></textarea>
+              <button class="send-button" type="submit" aria-label="ارسال پیام">↑</button>
+            </form>
+            <p id="chat-message" class="message" role="status"></p>
+          </section>
+
+          <section id="agent-view" class="view panel hidden">
+            <div class="view-heading"><div><p class="eyebrow">AUTONOMOUS TASKS</p><h2>اجرای مأموریت</h2></div></div>
+            <p class="section-intro">هدف را مشخص کن. سایفر آن را به گام‌های قابل‌اجرا تبدیل می‌کند و از ابزارهای ثبت‌شده استفاده می‌کند.</p>
+            <form id="agent-form" class="stack-form">
+              <label for="agent-goal">هدف یا مأموریت</label>
+              <textarea id="agent-goal" rows="4" maxlength="4000" required placeholder="مثلاً: اطلاعات ذخیره‌شده درباره پروژه را پیدا کن و خلاصه کن."></textarea>
+              <button class="primary-button" type="submit">اجرای مأموریت</button>
+            </form>
+            <div id="agent-result" class="result-panel hidden" aria-live="polite"></div>
+            <p id="agent-message" class="message" role="status"></p>
+          </section>
+
+          <section id="memory-view" class="view panel hidden">
+            <div class="view-heading"><div><p class="eyebrow">PERSISTENT MEMORY</p><h2>حافظه سایفر</h2></div></div>
+            <form id="memory-search-form" class="inline-form">
+              <input id="memory-query" type="search" maxlength="200" placeholder="جست‌وجو در حافظه...">
+              <button class="secondary-button" type="submit">جست‌وجو</button>
+            </form>
+            <form id="memory-save-form" class="stack-form compact-form">
+              <label for="memory-content">ذخیره یادداشت جدید</label>
+              <textarea id="memory-content" rows="2" maxlength="16000" required placeholder="چیزی که می‌خواهی سایفر به خاطر بسپارد..."></textarea>
+              <input id="memory-tags" type="text" maxlength="240" placeholder="برچسب‌ها با ویرگول جدا شوند">
+              <button class="primary-button" type="submit">ذخیره در حافظه</button>
+            </form>
+            <div id="memory-list" class="item-list" aria-live="polite"></div>
+            <p id="memory-message" class="message" role="status"></p>
+          </section>
+
+          <section id="jobs-view" class="view panel hidden">
+            <div class="view-heading"><div><p class="eyebrow">BACKGROUND WORKER</p><h2>کارهای پس‌زمینه</h2></div><button id="refresh-jobs" class="secondary-button" type="button">به‌روزرسانی</button></div>
+            <form id="job-form" class="stack-form compact-form">
+              <label for="job-goal">ثبت مأموریت برای اجرا در پس‌زمینه</label>
+              <textarea id="job-goal" rows="3" maxlength="4000" required placeholder="هدف را بنویس..."></textarea>
+              <button class="primary-button" type="submit">ثبت کار</button>
+            </form>
+            <div id="job-list" class="item-list" aria-live="polite"></div>
+            <p id="jobs-message" class="message" role="status"></p>
+          </section>
+        </section>
+      </section>
+    </main>
+    <footer><span>CYPHER</span><span>نسخه اولیه وب‌اپ · اتصال اینترنت لازم است</span></footer>
+  </div>
+  <script src="/config.js"></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>
