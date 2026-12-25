@@ -202,3 +202,38 @@ def test_agent_can_search_web_when_key_and_capability_are_configured(client, mon
     assert response.status_code == 200
     assert response.json()["status"] == "succeeded"
     assert response.json()["steps"][0]["result"][0]["title"] == "Architecture guide"
+
+
+def test_agent_can_discover_and_propose_review_only_evolution(client, monkeypatch):
+    goal = "Research a safe model evaluation improvement and propose it"
+    configure_model(
+        monkeypatch,
+        plan(goal, [
+            step("discover", "evolution.discover", {"query": "open source AI model evaluation", "max_results": 2}),
+            step("proposal", "evolution.propose", {
+                "title": "Add model regression benchmark",
+                "rationale": "Evaluate candidate model changes against a fixed regression suite before adoption.",
+                "source_urls": ["https://example.test/benchmark"],
+            }, ["discover"]),
+        ]),
+        capabilities="memory.read,evolution.research,evolution.propose,evolution.read",
+    )
+    monkeypatch.setenv("TAVILY_API_KEY", "tavily-test-secret")
+
+    def fake_search(_request, timeout):
+        return FakeResponse(json.dumps({"results": [{
+            "title": "Benchmark guide",
+            "url": "https://example.test/benchmark",
+            "content": "Use a fixed evaluation set to compare model revisions.",
+            "score": 0.95,
+        }]}).encode())
+
+    monkeypatch.setattr("backend.app.research_tool.urlopen", fake_search)
+    response = client.post(
+        "/v1/agent/run", headers={"X-Owner": "owner-a"}, json={"goal": goal}
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "succeeded"
+    assert data["steps"][1]["result"]["status"] == "pending_review"
+    assert data["steps"][1]["result"]["source_urls"] == ["https://example.test/benchmark"]
