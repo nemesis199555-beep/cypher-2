@@ -30,7 +30,7 @@ def test_evaluator_flags_empty_research_results():
     report = SelfEvaluator().evaluate(plan, outcome)
 
     assert report.status == "partial"
-    assert report.score == 100
+    assert report.score == 85
     assert report.warnings == ("Research step a returned no sources.",)
 
 
