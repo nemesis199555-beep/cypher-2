@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from .model_provider_config import ModelProviderConfigError, build_model_router_from_env
+from .providers.openai_compatible import ProviderConfigurationError
 from .model_router import ModelRequest
 
 
@@ -29,7 +30,7 @@ def create_chat_router(*, current_user_dependency: Callable) -> APIRouter:
         parameters = _validate_parameters(request.parameters)
         try:
             model_router = build_model_router_from_env()
-        except (ModelProviderConfigError, ValueError):
+        except (ModelProviderConfigError, ProviderConfigurationError, ValueError):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Model provider configuration is invalid.",
