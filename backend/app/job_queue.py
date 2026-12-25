@@ -209,8 +209,9 @@ class EncryptedJobQueue:
                 """
                 UPDATE agent_jobs SET updated_at = ?, lease_expires_at = ?
                 WHERE job_id = ? AND status = 'running' AND lease_owner = ?
+                  AND lease_expires_at > ?
                 """,
-                (now.isoformat(), lease_until, job_id, worker_id),
+                (now.isoformat(), lease_until, job_id, worker_id, now.isoformat()),
             )
         return cursor.rowcount == 1
 
@@ -220,11 +221,26 @@ class EncryptedJobQueue:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                row = db.execute("SELECT owner_id, status, lease_owner FROM agent_jobs WHERE job_id = ?", (job_id,)).fetchone()
-                self._assert_worker_owns(row, worker_id)
+                row = db.execute(
+                    "SELECT owner_id, status, lease_owner, lease_expires_at "
+                    "FROM agent_jobs WHERE job_id = ?",
+                    (job_id,),
+                ).fetchone()
+                now_text = datetime.now(timezone.utc).isoformat()
+                self._assert_worker_owns(row, worker_id, now_text)
                 nonce = os.urandom(12)
-                ciphertext = self._cipher.encrypt(nonce, encoded, self._aad(row["owner_id"], job_id, "checkpoint"))
-                cursor = db.execute("UPDATE agent_jobs SET checkpoint_nonce = ?, checkpoint_ciphertext = ?, updated_at = ? WHERE job_id = ? AND status = 'running' AND lease_owner = ?", (nonce, ciphertext, datetime.now(timezone.utc).isoformat(), job_id, worker_id))
+                ciphertext = self._cipher.encrypt(
+                    nonce, encoded, self._aad(row["owner_id"], job_id, "checkpoint")
+                )
+                cursor = db.execute(
+                    """
+                    UPDATE agent_jobs
+                    SET checkpoint_nonce = ?, checkpoint_ciphertext = ?, updated_at = ?
+                    WHERE job_id = ? AND status = 'running' AND lease_owner = ?
+                      AND lease_expires_at > ?
+                    """,
+                    (nonce, ciphertext, now_text, job_id, worker_id, now_text),
+                )
                 if cursor.rowcount != 1:
                     raise JobQueueError("Worker lease was lost before checkpoint update.")
                 owner_id = row["owner_id"]
@@ -240,23 +256,26 @@ class EncryptedJobQueue:
             db.execute("BEGIN IMMEDIATE")
             try:
                 row = db.execute(
-                    "SELECT owner_id, status, lease_owner FROM agent_jobs WHERE job_id = ?",
+                    "SELECT owner_id, status, lease_owner, lease_expires_at "
+                    "FROM agent_jobs WHERE job_id = ?",
                     (job_id,),
                 ).fetchone()
-                self._assert_worker_owns(row, worker_id)
+                now = datetime.now(timezone.utc)
+                now_text = now.isoformat()
+                self._assert_worker_owns(row, worker_id, now_text)
                 nonce = os.urandom(12)
                 ciphertext = self._cipher.encrypt(
                     nonce, result_bytes, self._aad(row["owner_id"], job_id, "result")
                 )
-                now = datetime.now(timezone.utc).isoformat()
                 cursor = db.execute(
                     """
                     UPDATE agent_jobs SET status = 'succeeded', updated_at = ?,
                         lease_owner = NULL, lease_expires_at = NULL,
                         result_nonce = ?, result_ciphertext = ?, error_type = NULL
                     WHERE job_id = ? AND status = 'running' AND lease_owner = ?
+                      AND lease_expires_at > ?
                     """,
-                    (now, nonce, ciphertext, job_id, worker_id),
+                    (now_text, nonce, ciphertext, job_id, worker_id, now_text),
                 )
                 if cursor.rowcount != 1:
                     raise JobQueueError("Worker lease was lost before job completion.")
@@ -282,12 +301,13 @@ class EncryptedJobQueue:
             db.execute("BEGIN IMMEDIATE")
             try:
                 row = db.execute(
-                    "SELECT owner_id, status, lease_owner, attempts, max_attempts "
+                    "SELECT owner_id, status, lease_owner, lease_expires_at, attempts, max_attempts "
                     "FROM agent_jobs WHERE job_id = ?",
                     (job_id,),
                 ).fetchone()
-                self._assert_worker_owns(row, worker_id)
                 now = datetime.now(timezone.utc)
+                now_text = now.isoformat()
+                self._assert_worker_owns(row, worker_id, now_text)
                 retry = row["attempts"] < row["max_attempts"]
                 status = "queued" if retry else "failed"
                 available_at = (
@@ -298,8 +318,9 @@ class EncryptedJobQueue:
                     UPDATE agent_jobs SET status = ?, updated_at = ?, available_at = ?,
                         lease_owner = NULL, lease_expires_at = NULL, error_type = ?
                     WHERE job_id = ? AND status = 'running' AND lease_owner = ?
+                      AND lease_expires_at > ?
                     """,
-                    (status, now.isoformat(), available_at, error_type, job_id, worker_id),
+                    (status, now_text, available_at, error_type, job_id, worker_id, now_text),
                 )
                 if cursor.rowcount != 1:
                     raise JobQueueError("Worker lease was lost before failure update.")
@@ -381,9 +402,17 @@ class EncryptedJobQueue:
         )
 
     @staticmethod
-    def _assert_worker_owns(row: sqlite3.Row | None, worker_id: str) -> None:
-        if row is None or row["status"] != "running" or row["lease_owner"] != worker_id:
-            raise JobQueueError("Worker does not own this running job.")
+    def _assert_worker_owns(
+        row: sqlite3.Row | None, worker_id: str, now_text: str
+    ) -> None:
+        if (
+            row is None
+            or row["status"] != "running"
+            or row["lease_owner"] != worker_id
+            or row["lease_expires_at"] is None
+            or row["lease_expires_at"] <= now_text
+        ):
+            raise JobQueueError("Worker does not own an active lease for this job.")
 
     def _decrypt_json(self, nonce: bytes, ciphertext: bytes, aad: bytes) -> Any:
         try:
