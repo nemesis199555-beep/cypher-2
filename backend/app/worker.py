@@ -1,6 +1,7 @@
 """Polling worker for the persistent encrypted CYPHER job queue."""
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -83,7 +84,14 @@ class JobWorker:
     def run_forever(self, stop_event: threading.Event | None = None) -> None:
         stop = stop_event or threading.Event()
         while not stop.is_set():
-            processed = self.run_once()
+            try:
+                processed = self.run_once()
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "Background worker iteration failed; it will retry."
+                )
+                stop.wait(self._poll_interval)
+                continue
             if not processed:
                 stop.wait(self._poll_interval)
 
