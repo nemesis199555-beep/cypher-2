@@ -1,5 +1,5 @@
 """Owner-scoped discovery journal for CYPHER self-improvement research."""
-import hashlib, json, sqlite3
+import hashlib, ipaddress, json, sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
@@ -72,10 +72,33 @@ class EvolutionJournal:
         if not isinstance(owner_id, str) or not owner_id.strip() or len(owner_id) > 200: raise ValueError("A valid owner identifier is required.")
     @staticmethod
     def _is_public_https_url(url: str) -> bool:
+        """Accept HTTPS web URLs while rejecting local/private network targets."""
+        if not isinstance(url, str) or not url or any(ord(char) < 32 for char in url):
+            return False
         try:
             parsed = urlsplit(url)
-            return parsed.scheme == "https" and bool(parsed.hostname) and not parsed.username and not parsed.password
-        except ValueError: return False
+            host = parsed.hostname
+            if (
+                parsed.scheme.lower() != "https"
+                or not host
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.port not in (None, 443)
+            ):
+                return False
+            normalized_host = host.rstrip(".").lower()
+            if normalized_host == "localhost" or normalized_host.endswith(
+                (".localhost", ".local", ".internal")
+            ):
+                return False
+            try:
+                address = ipaddress.ip_address(normalized_host)
+            except ValueError:
+                # The journal stores links but never fetches them.
+                return "." in normalized_host
+            return address.is_global
+        except ValueError:
+            return False
 
 class EvolutionEngine:
     """Run bounded discovery and persist results; never executes proposed changes."""
