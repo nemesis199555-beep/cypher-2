@@ -2,6 +2,7 @@
 
 Start with: python -m backend.app.worker_main
 """
+import logging
 import os
 from uuid import uuid4
 
@@ -26,6 +27,7 @@ def build_worker() -> JobWorker:
         goal = job.payload.get("goal")
         if not isinstance(goal, str):
             raise ValueError("Agent job payload is invalid.")
+
         def persist_checkpoint(snapshot):
             queue.save_checkpoint(job.job_id, worker_id, snapshot)
 
@@ -47,6 +49,14 @@ def build_worker() -> JobWorker:
 
 
 def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    worker_id = os.getenv("CYPHER_WORKER_ID", "worker-default")
+    logging.getLogger(__name__).info(
+        "CYPHER background worker starting; worker_id=%s", worker_id
+    )
     build_worker().run_forever()
 
 
