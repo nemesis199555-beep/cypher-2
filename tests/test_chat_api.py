@@ -1,0 +1,134 @@
+"""Tests for authenticated chat requests and provider fallback."""
+import json
+
+import pytest
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.testclient import TestClient
+
+from backend.app.chat_api import create_chat_router
+
+
+class FakeResponse:
+    def __init__(self, content):
+        self.content = content
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, size=-1):
+        return self.content[:size]
+
+
+@pytest.fixture
+def client(monkeypatch):
+    app = FastAPI()
+
+    def current_user(x_owner: str | None = Header(default=None)) -> str:
+        if not x_owner:
+            raise HTTPException(status_code=401, detail="Authentication required.")
+        return x_owner
+
+    app.include_router(create_chat_router(current_user_dependency=current_user))
+    return TestClient(app)
+
+
+def configure_provider(monkeypatch, provider_id="PRIMARY", key_env="PRIMARY_KEY"):
+    prefix = f"CYPHER_MODEL_{provider_id}_"
+    monkeypatch.setenv("CYPHER_MODEL_PROVIDERS", provider_id)
+    monkeypatch.setenv(prefix + "BASE_URL", "https://models.example.test/v1")
+    monkeypatch.setenv(prefix + "NAME", "test-model")
+    monkeypatch.setenv(prefix + "API_KEY_ENV", key_env)
+    monkeypatch.setenv(prefix + "CAPABILITIES", "general,planning,coding,research")
+    monkeypatch.setenv(prefix + "PRIORITY", "10")
+
+
+def test_chat_endpoint_routes_to_configured_model(client, monkeypatch):
+    configure_provider(monkeypatch)
+    monkeypatch.setenv("PRIMARY_KEY", "test-secret")
+
+    def fake_urlopen(request, timeout):
+        payload = json.loads(request.data.decode())
+        assert payload["messages"][-1]["content"] == "Explain model routing"
+        assert request.get_header("Authorization") == "Bearer test-secret"
+        body = json.dumps(
+            {"choices": [{"message": {"content": "Model response"}}]}
+        ).encode()
+        return FakeResponse(body)
+
+    monkeypatch.setattr(
+        "backend.app.providers.openai_compatible.urlopen", fake_urlopen
+    )
+    response = client.post(
+        "/v1/chat",
+        headers={"X-Owner": "owner-a"},
+        json={"prompt": "Explain model routing", "parameters": {"temperature": 0.1}},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["content"] == "Model response"
+    assert response.json()["provider"] == "primary"
+
+
+def test_chat_falls_back_to_backup_provider(client, monkeypatch):
+    monkeypatch.setenv("CYPHER_MODEL_PROVIDERS", "PRIMARY,BACKUP")
+    for provider_id, key_env, priority in [
+        ("PRIMARY", "MISSING_PRIMARY_KEY", "10"),
+        ("BACKUP", "BACKUP_KEY", "1"),
+    ]:
+        prefix = f"CYPHER_MODEL_{provider_id}_"
+        monkeypatch.setenv(prefix + "BASE_URL", "https://models.example.test/v1")
+        monkeypatch.setenv(prefix + "NAME", provider_id.lower() + "-model")
+        monkeypatch.setenv(prefix + "API_KEY_ENV", key_env)
+        monkeypatch.setenv(prefix + "PRIORITY", priority)
+    monkeypatch.setenv("BACKUP_KEY", "backup-secret")
+
+    def fake_urlopen(_request, timeout):
+        return FakeResponse(
+            json.dumps({"choices": [{"message": {"content": "backup response"}}]}).encode()
+        )
+
+    monkeypatch.setattr(
+        "backend.app.providers.openai_compatible.urlopen", fake_urlopen
+    )
+    response = client.post(
+        "/v1/chat", headers={"X-Owner": "owner-a"}, json={"prompt": "hello"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["provider"] == "backup"
+    assert [item["status"] for item in response.json()["attempts"]] == [
+        "failed",
+        "success",
+    ]
+
+
+def test_chat_requires_authentication_and_provider_configuration(client, monkeypatch):
+    assert client.post("/v1/chat", json={"prompt": "hello"}).status_code == 401
+    monkeypatch.delenv("CYPHER_MODEL_PROVIDERS", raising=False)
+    response = client.post(
+        "/v1/chat", headers={"X-Owner": "owner-a"}, json={"prompt": "hello"}
+    )
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"unknown": 1},
+        {"temperature": 3},
+        {"top_p": 0},
+        {"max_tokens": 0},
+        {"max_tokens": True},
+        {"seed": 1.5},
+    ],
+)
+def test_chat_rejects_unsupported_or_invalid_parameters(client, monkeypatch, parameters):
+    response = client.post(
+        "/v1/chat",
+        headers={"X-Owner": "owner-a"},
+        json={"prompt": "hello", "parameters": parameters},
+    )
+    assert response.status_code == 422
