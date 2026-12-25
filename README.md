@@ -1,23 +1,26 @@
 # CYPHER
 
-CYPHER is a personal AI assistant project designed for Android-first use, with an online-capable backend and modular tools.
+CYPHER is a personal AI assistant project owned and directed by its maintainer.
 
-## Product principles
-- User-configurable assistant behavior and transparent capability boundaries.
-- Broad support for legitimate research, software development, learning, and task automation.
-- No false claims of unrestricted capability; safety, privacy, and applicable law remain explicit system constraints.
-- Secrets stay in environment variables or a secret manager, never in source control.
-- Build one module at a time: review, implement, test, fix, then proceed.
+## Project direction
 
-## Current implementation
-**Module 1 — Identity and API security**
-- Account registration and login.
-- Argon2id password hashing through `argon2-cffi`.
-- Short-lived signed JWT access tokens.
-- Authenticated `/v1/auth/me` endpoint.
-- SQLite persistence for the initial development stage.
+The maintainer and the AI system developed within CYPHER determine the product's goals, behavior, capabilities, priorities, and future architecture. This repository does not prescribe a fixed personality, roadmap, or feature policy.
 
-## Run locally
+Design decisions should be documented transparently and remain changeable by the project owner.
+
+## Current repository contents
+
+The current initial backend includes:
+- Account registration and login endpoints.
+- Argon2id password hashing.
+- Short-lived JWT access tokens.
+- An authenticated current-user endpoint.
+- SQLite storage for initial development.
+- Initial authentication unit tests.
+- A GitHub Actions workflow for automated test execution.
+
+## Local development
+
 Python 3.11+ is recommended.
 
 ```bash
@@ -41,4 +44,10 @@ Run tests:
 pytest -q
 ```
 
-Do not deploy the development SQLite configuration as a production service without adding managed database backups, rate limiting, TLS termination, secret rotation, monitoring, and an operational deployment configuration.
+## Project status
+
+This is an early development repository. The presence of code or tests does not by itself mean the system is production-ready. Review, test, and configure each component before deployment.
+
+## Licensing
+
+No open-source license has been selected yet. All rights not expressly granted remain with the respective rights holder.
