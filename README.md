@@ -59,6 +59,27 @@ API documentation: `http://127.0.0.1:8000/docs`
 
 Open `http://127.0.0.1:8000/` for the PWA. On Android Chrome, use the browser menu and choose **Install app** or **Add to Home screen**. HTTPS is required for installation outside localhost. The Android workflow builds a debug-signed APK for device testing; a privately signed release build is not configured.
 
+### Encrypted backup, verification, and restore
+
+The full SQLite database (accounts, encrypted memories and conversations, jobs, checkpoints, and recurring schedules) can be snapshotted consistently and encrypted with AES-256-GCM using the existing `CYPHER_MEMORY_KEY`. The backup file contains authenticated format metadata and a SHA-256 integrity digest; it never contains the key.
+
+Create and verify a backup:
+
+```bash
+python -m backend.app.backup create --output ./backups/cypher-$(date -u +%Y%m%dT%H%M%SZ).cypherbackup
+python -m backend.app.backup verify --input ./backups/your-backup.cypherbackup
+```
+
+Restore to a new database path without overwriting an existing file:
+
+```bash
+python -m backend.app.backup restore --input ./backups/your-backup.cypherbackup --database ./recovered/cypher.db
+```
+
+To replace an existing database, stop **both API and worker first**, then explicitly add `--force`. The restore validates authenticated metadata, checksum, SQLite integrity, and the CYPHER `users` table before the atomic replacement. Keep the backup and encryption key in separate secure locations. A restore requires the original `CYPHER_MEMORY_KEY`; keep the same `JWT_SECRET` if you want existing access tokens to remain valid. The backup does not include environment secrets, provider API keys, or deployment configuration; re-enter those through the new host's secret manager. Store at least one encrypted copy off-host and periodically test a restore.
+
+The backup command uses a consistent SQLite snapshot and limits database size to 512 MiB. It is a manual backup workflow, not yet an automatic off-site scheduler.
+
 Run the background worker in a separate process (or deploy it as a continuously running worker service):
 
 ```bash
@@ -118,7 +139,7 @@ This is an early, testable MVP foundation rather than a finished production assi
 - A production host, domain, TLS termination, and persistent always-on deployment.
 - Real model-provider credentials and valid model IDs supplied by the owner.
 - More production tools and integrations; current agent tools are owner-scoped memory search/save plus optional Tavily web search.
-- API rate limiting, account recovery flows, key rotation, and a managed encrypted-backup/recovery workflow. Recurring scheduling is implemented but still requires production load testing and monitoring.
+- API rate limiting, account recovery flows, key rotation, and automated off-site backup scheduling/retention. Encrypted local backup, verification, and restore are implemented; recurring scheduling still requires production load testing and monitoring.
 
 By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The Evolution Engine tools are registered only when `TAVILY_API_KEY` is configured; explicitly grant `evolution.research`, `evolution.propose`, and/or `evolution.read` in `CYPHER_AGENT_CAPABILITIES` to enable discovery, review-only proposals, and journal access. These capabilities never authorize code changes or deployment. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
 
