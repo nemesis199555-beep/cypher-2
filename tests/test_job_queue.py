@@ -77,6 +77,10 @@ def test_expired_lease_can_be_reclaimed(queue, tmp_path):
     assert second.job_id == first.job_id
     assert second.lease_owner == "worker-2"
     assert second.attempts == 2
+    with pytest.raises(JobQueueError):
+        queue.complete(job.job_id, "worker-1", {"stale": True})
+    completed = queue.complete(job.job_id, "worker-2", {"current": True})
+    assert completed.status == "succeeded"
 
 
 def test_owner_can_cancel_queued_job_but_not_running_job(queue):
