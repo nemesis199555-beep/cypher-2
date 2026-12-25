@@ -14,6 +14,7 @@ from .planner import StepOutcome, TaskPlanner
 from .providers.openai_compatible import ProviderConfigurationError
 from .research_tool import TavilySearchAdapter
 from .owner_preferences import OwnerPreferenceStore
+from .model_runtime_manager import ModelRuntimeManager
 
 
 class AgentRunRequest(BaseModel):
@@ -49,6 +50,14 @@ def run_agent_goal(
     model_router = build_model_router_from_env()
 
     runtime = AgentRuntime(granted_capabilities=capabilities)
+    model_runtime_manager = ModelRuntimeManager()
+    runtime.register(ToolSpec(
+        name="model.runtime.status",
+        capability="model.runtime.read",
+        handler=lambda args: model_runtime_manager.status(),
+        description="Inspect only owner-configured local loopback model runtimes and list currently loaded models; never installs, downloads, starts, or changes a runtime.",
+        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    ))
     preferences = OwnerPreferenceStore(database_path)
     preferences.initialize()
     runtime.register(ToolSpec(
