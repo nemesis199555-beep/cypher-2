@@ -1,0 +1,150 @@
+"""CYPHER identity API — initial SQLite-backed implementation."""
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Annotated
+
+import jwt
+from fastapi import Depends, FastAPI, Header, HTTPException, status
+from pydantic import BaseModel, Field
+
+from .auth import create_access_token, decode_access_token, hash_password, verify_password
+from .config import load_settings
+
+settings = load_settings()
+app = FastAPI(title="CYPHER API", version="0.1.0")
+
+
+def connect_db() -> sqlite3.Connection:
+    if settings.database_path != ":memory:":
+        Path(settings.database_path).expanduser().resolve().parent.mkdir(
+            parents=True, exist_ok=True
+        )
+    connection = sqlite3.connect(settings.database_path, timeout=10)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+def initialize_database() -> None:
+    with closing(connect_db()) as db:
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        db.commit()
+
+
+@app.on_event("startup")
+def startup() -> None:
+    initialize_database()
+
+
+class Credentials(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=12, max_length=256)
+
+
+def normalize_email(email: str) -> str:
+    value = email.strip().lower()
+    if value.count("@") != 1 or "." not in value.rsplit("@", 1)[-1]:
+        raise HTTPException(status_code=422, detail="A valid email address is required.")
+    return value
+
+
+def bearer_user_id(authorization: Annotated[str | None, Header()] = None) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Bearer access token required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = authorization[7:].strip()
+    try:
+        claims = decode_access_token(token, settings)
+        return str(claims["sub"])
+    except (jwt.InvalidTokenError, KeyError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok", "service": "cypher-api"}
+
+
+@app.post("/v1/auth/register", status_code=status.HTTP_201_CREATED)
+def register(credentials: Credentials) -> dict:
+    email = normalize_email(credentials.email)
+    user_id = __import__("uuid").uuid4().hex
+    password_hash = hash_password(credentials.password)
+    created_at = datetime.now(timezone.utc).isoformat()
+
+    try:
+        with closing(connect_db()) as db:
+            db.execute(
+                "INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, email, password_hash, created_at),
+            )
+            db.commit()
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    return {
+        "user_id": user_id,
+        "email": email,
+        "access_token": create_access_token(user_id, settings),
+        "token_type": "bearer",
+        "expires_in": settings.access_token_minutes * 60,
+    }
+
+
+@app.post("/v1/auth/login")
+def login(credentials: Credentials) -> dict:
+    email = normalize_email(credentials.email)
+    with closing(connect_db()) as db:
+        user = db.execute(
+            "SELECT id, email, password_hash FROM users WHERE email = ?",
+            (email,),
+        ).fetchone()
+
+    if user is None or not verify_password(user["password_hash"], credentials.password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Email or password is incorrect.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return {
+        "user_id": user["id"],
+        "email": user["email"],
+        "access_token": create_access_token(user["id"], settings),
+        "token_type": "bearer",
+        "expires_in": settings.access_token_minutes * 60,
+    }
+
+
+@app.get("/v1/auth/me")
+def me(user_id: Annotated[str, Depends(bearer_user_id)]) -> dict:
+    with closing(connect_db()) as db:
+        user = db.execute(
+            "SELECT id, email, created_at FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+
+    if user is None:
+        raise HTTPException(status_code=404, detail="Account not found.")
+    return {
+        "user_id": user["id"],
+        "email": user["email"],
+        "created_at": user["created_at"],
+    }
