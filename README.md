@@ -13,6 +13,7 @@ CYPHER is a personal AI assistant project owned and directed by its maintainer. 
 - Agent tool runtime with explicit capability grants, approval gates, and an audit log.
 - Orchestrator that validates strict JSON plans from a model and dispatches only pre-registered tools.
 - AES-256-GCM encrypted, owner-scoped persistent memory with search, expiry metadata, and deletion.
+- Authenticated multi-provider chat API: `POST /v1/chat` accepts a prompt, task capability, system prompt, and bounded generation parameters; provider fallback is applied automatically.
 - Authenticated memory API:
   - `POST /v1/memory` — save a memory.
   - `GET /v1/memory` — search memories using `query`, `tags`, and `limit`.
