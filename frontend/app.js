@@ -144,7 +144,10 @@
       const result = await api("/v1/agent/run", { method: "POST", body: JSON.stringify({ goal }) });
       const lines = [
         "وضعیت: " + result.status,
+        "ارزیابی خودکار: " + result.evaluation.status + " · امتیاز " + result.evaluation.score + "/100",
         "مدل: " + result.provider + " / " + result.model,
+        ...(result.evaluation.warnings || []).map((warning) => "هشدار: " + warning),
+        "گام بعدی: " + result.evaluation.next_action,
         "",
         ...result.steps.map((step) => step.step_id + " — " + step.status + (step.error_type ? " (" + step.error_type + ")" : "") + (step.result !== null && step.result !== undefined ? "\n" + JSON.stringify(step.result, null, 2) : "")),
       ];
