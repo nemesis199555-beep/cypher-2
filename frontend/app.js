@@ -1,0 +1,296 @@
+(() => {
+  "use strict";
+  const API_BASE = (window.CYPHER_API_BASE_URL || "").replace(/\/$/, "");
+  const $ = (id) => document.getElementById(id);
+  const state = { token: sessionStorage.getItem("cypher_token") || "", email: "" };
+
+  async function api(path, options = {}) {
+    const headers = new Headers(options.headers || {});
+    if (state.token) headers.set("Authorization", "Bearer " + state.token);
+    if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    let response;
+    try {
+      response = await fetch(API_BASE + path, { ...options, headers });
+    } catch {
+      throw new Error("ارتباط با سرور برقرار نشد. اتصال اینترنت و نشانی API را بررسی کن.");
+    }
+    if (response.status === 204) return null;
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401) {
+        clearSession();
+        showAuth();
+      }
+      throw new Error(data.detail || "درخواست ناموفق بود (" + response.status + ").");
+    }
+    return data;
+  }
+
+  function setMessage(id, message, error = false) {
+    const node = $(id);
+    node.textContent = message || "";
+    node.classList.toggle("error", !!error);
+  }
+
+  function showAuth() {
+    $("auth-panel").classList.remove("hidden");
+    $("workspace").classList.add("hidden");
+    $("logout-button").classList.add("hidden");
+  }
+
+  function showWorkspace(email = "") {
+    $("auth-panel").classList.add("hidden");
+    $("workspace").classList.remove("hidden");
+    $("logout-button").classList.remove("hidden");
+    $("account-label").textContent = email || "حساب متصل";
+  }
+
+  function clearSession() {
+    state.token = "";
+    state.email = "";
+    sessionStorage.removeItem("cypher_token");
+  }
+
+  async function authenticate(mode) {
+    const email = $("email").value.trim();
+    const password = $("password").value;
+    setMessage("auth-message", "در حال اتصال...");
+    try {
+      const result = await api("/v1/auth/" + mode, {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      state.token = result.access_token;
+      state.email = result.email;
+      sessionStorage.setItem("cypher_token", state.token);
+      showWorkspace(state.email);
+      setMessage("auth-message", "");
+      $("password").value = "";
+    } catch (error) {
+      setMessage("auth-message", error.message, true);
+    }
+  }
+
+  $("auth-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    authenticate("login");
+  });
+  $("register-button").addEventListener("click", () => authenticate("register"));
+  $("logout-button").addEventListener("click", () => {
+    clearSession();
+    showAuth();
+  });
+
+  document.querySelectorAll(".nav-button").forEach((button) => {
+    button.addEventListener("click", () => {
+      document.querySelectorAll(".nav-button").forEach((item) => item.classList.toggle("active", item === button));
+      document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== button.dataset.view));
+      if (button.dataset.view === "memory-view") loadMemories();
+      if (button.dataset.view === "jobs-view") loadJobs();
+    });
+  });
+
+  function addBubble(role, content, meta = "") {
+    const history = $("chat-history");
+    const empty = history.querySelector(".empty-state");
+    if (empty) empty.remove();
+    const bubble = document.createElement("div");
+    bubble.className = "chat-bubble " + role;
+    const label = document.createElement("div");
+    label.className = "chat-meta";
+    label.textContent = meta || (role === "user" ? "شما" : "CYPHER");
+    const body = document.createElement("div");
+    body.textContent = content;
+    bubble.append(label, body);
+    history.appendChild(bubble);
+    history.scrollTop = history.scrollHeight;
+  }
+
+  $("chat-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const prompt = $("chat-prompt").value.trim();
+    if (!prompt) return;
+    $("chat-prompt").value = "";
+    addBubble("user", prompt);
+    setMessage("chat-message", "در حال دریافت پاسخ...");
+    const submit = $("chat-form").querySelector("button");
+    submit.disabled = true;
+    try {
+      const result = await api("/v1/chat", {
+        method: "POST",
+        body: JSON.stringify({ prompt, task: $("chat-task").value }),
+      });
+      addBubble("assistant", result.content, result.provider + " · " + result.model);
+      setMessage("chat-message", "");
+    } catch (error) {
+      addBubble("assistant", error.message, "خطا");
+      setMessage("chat-message", error.message, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  $("agent-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const goal = $("agent-goal").value.trim();
+    if (!goal) return;
+    setMessage("agent-message", "سایفر در حال برنامه‌ریزی و اجراست...");
+    $("agent-result").classList.add("hidden");
+    try {
+      const result = await api("/v1/agent/run", { method: "POST", body: JSON.stringify({ goal }) });
+      const lines = [
+        "وضعیت: " + result.status,
+        "مدل: " + result.provider + " / " + result.model,
+        "",
+        ...result.steps.map((step) => step.step_id + " — " + step.status + (step.error_type ? " (" + step.error_type + ")" : "") + (step.result !== null && step.result !== undefined ? "\n" + JSON.stringify(step.result, null, 2) : "")),
+      ];
+      $("agent-result").textContent = lines.join("\n");
+      $("agent-result").classList.remove("hidden");
+      setMessage("agent-message", "اجرای مأموریت تمام شد.");
+    } catch (error) {
+      setMessage("agent-message", error.message, true);
+    }
+  });
+
+  $("memory-search-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await loadMemories();
+  });
+
+  async function loadMemories() {
+    setMessage("memory-message", "در حال بارگذاری...");
+    const query = $("memory-query").value.trim();
+    const list = $("memory-list");
+    list.replaceChildren();
+    try {
+      const result = await api("/v1/memory?query=" + encodeURIComponent(query));
+      if (!result.items.length) {
+        setMessage("memory-message", "موردی پیدا نشد.");
+        return;
+      }
+      result.items.forEach((item) => {
+        const card = document.createElement("article");
+        card.className = "item-card";
+        const text = document.createElement("p");
+        text.textContent = item.content;
+        const meta = document.createElement("small");
+        meta.textContent = (item.tags || []).join(" · ") + "  |  " + new Date(item.created_at).toLocaleString("fa-IR");
+        const remove = document.createElement("button");
+        remove.className = "ghost-button";
+        remove.type = "button";
+        remove.textContent = "حذف";
+        remove.addEventListener("click", async () => {
+          try {
+            await api("/v1/memory/" + encodeURIComponent(item.memory_id), { method: "DELETE" });
+            card.remove();
+          } catch (error) {
+            setMessage("memory-message", error.message, true);
+          }
+        });
+        card.append(text, meta, remove);
+        list.append(card);
+      });
+      setMessage("memory-message", "");
+    } catch (error) {
+      setMessage("memory-message", error.message, true);
+    }
+  }
+
+  $("memory-save-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const content = $("memory-content").value.trim();
+    const tags = $("memory-tags").value.split(",").map((item) => item.trim()).filter(Boolean);
+    try {
+      await api("/v1/memory", { method: "POST", body: JSON.stringify({ content, tags }) });
+      $("memory-content").value = "";
+      $("memory-tags").value = "";
+      setMessage("memory-message", "در حافظه ذخیره شد.");
+      await loadMemories();
+    } catch (error) {
+      setMessage("memory-message", error.message, true);
+    }
+  });
+
+  $("job-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const goal = $("job-goal").value.trim();
+    if (!goal) return;
+    try {
+      await api("/v1/agent/jobs", { method: "POST", body: JSON.stringify({ goal }) });
+      $("job-goal").value = "";
+      setMessage("jobs-message", "کار در صف پس‌زمینه ثبت شد.");
+      await loadJobs();
+    } catch (error) {
+      setMessage("jobs-message", error.message, true);
+    }
+  });
+  $("refresh-jobs").addEventListener("click", loadJobs);
+
+  async function loadJobs() {
+    setMessage("jobs-message", "در حال بارگذاری...");
+    const list = $("job-list");
+    list.replaceChildren();
+    try {
+      const result = await api("/v1/agent/jobs");
+      if (!result.items.length) {
+        setMessage("jobs-message", "هنوز کاری ثبت نشده است.");
+        return;
+      }
+      result.items.forEach((job) => {
+        const card = document.createElement("article");
+        card.className = "item-card";
+        const title = document.createElement("strong");
+        title.textContent = job.payload.goal || job.job_type;
+        const status = document.createElement("small");
+        status.textContent = "وضعیت: " + job.status + " · تلاش: " + job.attempts + "/" + job.max_attempts;
+        card.append(title, status);
+        if (job.result) {
+          const resultText = document.createElement("p");
+          resultText.textContent = JSON.stringify(job.result, null, 2);
+          card.append(resultText);
+        }
+        if (job.status === "queued") {
+          const cancel = document.createElement("button");
+          cancel.className = "ghost-button";
+          cancel.type = "button";
+          cancel.textContent = "لغو";
+          cancel.addEventListener("click", async () => {
+            try {
+              await api("/v1/agent/jobs/" + encodeURIComponent(job.job_id), { method: "DELETE" });
+              await loadJobs();
+            } catch (error) {
+              setMessage("jobs-message", error.message, true);
+            }
+          });
+          card.append(cancel);
+        }
+        list.append(card);
+      });
+      setMessage("jobs-message", "");
+    } catch (error) {
+      setMessage("jobs-message", error.message, true);
+    }
+  }
+
+  async function checkHealth() {
+    try {
+      const response = await fetch(API_BASE + "/health");
+      $("connection-state").textContent = response.ok ? "سرور متصل" : "خطای سرور";
+    } catch {
+      $("connection-state").textContent = "بدون اتصال";
+    }
+  }
+
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  checkHealth();
+  if (state.token) {
+    api("/v1/auth/me").then((user) => {
+      state.email = user.email;
+      showWorkspace(user.email);
+    }).catch(() => showAuth());
+  } else {
+    showAuth();
+  }
+})();
