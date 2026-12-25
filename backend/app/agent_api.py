@@ -111,12 +111,19 @@ def run_agent_goal(
     if os.getenv("TAVILY_API_KEY"):
         from .evolution_engine import EvolutionEngine, EvolutionJournal
         evolution_journal = EvolutionJournal(database_path)
+        evolution_journal.initialize()
         evolution_engine = EvolutionEngine(evolution_journal, TavilySearchAdapter())
         runtime.register(ToolSpec(
             name="evolution.discover", capability="evolution.research",
             handler=lambda args: evolution_engine.discover(owner_id, args["query"], args.get("max_results", 5)),
             description="Discover public AI research and open-source projects; findings are untrusted evidence and this tool never changes code.",
             input_schema={"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":1500},"max_results":{"type":"integer","minimum":1,"maximum":8}},"required":["query"],"additionalProperties":False},
+        ))
+        runtime.register(ToolSpec(
+            name="evolution.propose", capability="evolution.propose",
+            handler=lambda args: evolution_journal.create_proposal(owner_id, args["title"], args["rationale"], args["source_urls"]),
+            description="Create a review-only proposal grounded in findings already stored in this owner journal; does not execute or deploy changes.",
+            input_schema={"type":"object","properties":{"title":{"type":"string","minLength":1,"maxLength":200},"rationale":{"type":"string","minLength":1,"maxLength":4000},"source_urls":{"type":"array","maxItems":8,"items":{"type":"string"}}},"required":["title","rationale","source_urls"],"additionalProperties":False},
         ))
         runtime.register(ToolSpec(
             name="evolution.journal", capability="evolution.read",
