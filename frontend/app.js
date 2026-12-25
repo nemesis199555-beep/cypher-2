@@ -43,6 +43,7 @@
     $("workspace").classList.remove("hidden");
     $("logout-button").classList.remove("hidden");
     $("account-label").textContent = email || "حساب متصل";
+    if (state.conversationId) loadConversation();
   }
 
   function clearSession() {
@@ -90,6 +91,46 @@
       if (button.dataset.view === "memory-view") loadMemories();
       if (button.dataset.view === "jobs-view") loadJobs();
     });
+  });
+
+  function showEmptyChat() {
+    const history = $("chat-history");
+    history.replaceChildren();
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    const icon = document.createElement("span");
+    icon.className = "empty-icon";
+    icon.textContent = "✦";
+    const title = document.createElement("strong");
+    title.textContent = "گفت‌وگو را شروع کن";
+    const description = document.createElement("p");
+    description.textContent = "پیامت را بنویس. سایفر از مدل فعال و قابلیت‌های متصل استفاده می‌کند.";
+    empty.append(icon, title, description);
+    history.append(empty);
+  }
+
+  async function loadConversation() {
+    if (!state.conversationId) return;
+    try {
+      const conversation = await api("/v1/chat/" + encodeURIComponent(state.conversationId));
+      $("chat-history").replaceChildren();
+      conversation.messages.forEach((message) => addBubble(message.role, message.content));
+    } catch (error) {
+      if (error.message.includes("Conversation not found")) {
+        state.conversationId = null;
+        sessionStorage.removeItem("cypher_conversation_id");
+        showEmptyChat();
+      } else {
+        setMessage("chat-message", error.message, true);
+      }
+    }
+  }
+
+  $("new-chat").addEventListener("click", () => {
+    state.conversationId = null;
+    sessionStorage.removeItem("cypher_conversation_id");
+    showEmptyChat();
+    setMessage("chat-message", "گفتگوی جدید آماده است.");
   });
 
   function addBubble(role, content, meta = "") {
