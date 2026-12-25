@@ -1,4 +1,5 @@
 """Tests for authenticated chat requests and provider fallback."""
+import base64
 import json
 
 import pytest
@@ -33,7 +34,7 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setenv(
         "CYPHER_MEMORY_KEY",
-        __import__("base64").urlsafe_b64encode(b"h" * 32).decode(),
+        base64.urlsafe_b64encode(b"h" * 32).decode(),
     )
     app.include_router(
         create_chat_router(
