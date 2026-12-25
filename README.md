@@ -106,3 +106,16 @@ docker compose logs -f api worker
 ```
 
 The Compose stack runs the API and worker as separate restartable services and shares the encrypted SQLite database through the `cypher_data` volume. Put a TLS reverse proxy in front of the API before exposing it to the public internet; do not expose an unauthenticated plain-HTTP deployment directly. Keep `.env` and encryption-key backups private. Losing `CYPHER_MEMORY_KEY` makes encrypted memories, conversations, and queued job data unreadable.
+
+
+## Android APK
+
+The Android wrapper uses Capacitor and bundles the same PWA assets. To build a debug APK without a local Android Studio installation:
+
+1. Open the repository's **Actions** tab.
+2. Run **CYPHER Android APK** using **Run workflow**.
+3. Download the `cypher-android-debug-apk` artifact from the completed workflow.
+4. Install the debug APK on the device.
+5. On first launch, enter the HTTPS address of the deployed CYPHER API in the server-address field.
+
+For the Capacitor WebView origin, allow `https://localhost` in `CYPHER_ALLOWED_ORIGINS`. The current workflow produces an unsigned debug APK for testing, not a Play Store release. A production release still needs a private signing key and release validation.
