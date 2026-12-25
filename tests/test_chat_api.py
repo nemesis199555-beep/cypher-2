@@ -190,6 +190,18 @@ def test_chat_persists_multi_turn_history_and_isolates_owners(client, monkeypatc
     assert bodies[1]["messages"][1]["content"] == "first answer"
     assert bodies[1]["messages"][2]["content"] == "What code did I say?"
 
+    restored = client.get(
+        f"/v1/chat/{conversation_id}", headers={"X-Owner": "owner-a"}
+    )
+    assert restored.status_code == 200
+    assert len(restored.json()["messages"]) == 4
+    assert restored.json()["messages"][-1]["content"] == "second answer"
+
+    foreign_read = client.get(
+        f"/v1/chat/{conversation_id}", headers={"X-Owner": "owner-b"}
+    )
+    assert foreign_read.status_code == 404
+
     foreign = client.post(
         "/v1/chat",
         headers={"X-Owner": "owner-b"},
