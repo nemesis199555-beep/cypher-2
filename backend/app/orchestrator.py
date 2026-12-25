@@ -145,6 +145,10 @@ class AgentOrchestrator:
                 raise PlanGenerationError("Every plan step needs a tool_name.")
             if not isinstance(arguments, dict):
                 raise PlanGenerationError("Tool arguments must be a JSON object.")
+            if "dependency_results" in arguments:
+                raise PlanGenerationError(
+                    "The dependency_results argument name is reserved by CYPHER."
+                )
             if not isinstance(dependencies, list) or any(
                 not isinstance(item, str) for item in dependencies
             ):
