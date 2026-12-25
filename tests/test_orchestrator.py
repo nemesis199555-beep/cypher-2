@@ -213,3 +213,65 @@ def test_planner_receives_only_registered_tool_metadata_and_schema():
     assert "Search this account's saved memories." in captured["system_prompt"]
     assert '"required": ["query"]' in captured["system_prompt"]
     assert "handler" not in captured["system_prompt"]
+
+
+def test_orchestrator_synthesizes_final_response_from_tool_results():
+    goal = "Echo and summarize a note"
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    runtime.register(
+        ToolSpec(
+            name="echo",
+            capability="read",
+            handler=lambda args: {"note": args["note"]},
+        )
+    )
+    captured = {}
+    router = ModelRouter()
+
+    def adapter(request):
+        if request.task == "planning":
+            return plan_json(goal, [step("one", "echo", {"note": "evidence text"})])
+        captured["prompt"] = request.prompt
+        captured["system"] = request.system_prompt
+        return "The note says evidence text."
+
+    router.register(
+        ModelSpec("provider", "model", frozenset({"planning", "general"}), adapter)
+    )
+    result = AgentOrchestrator(
+        model_router=router,
+        planner=TaskPlanner(),
+        runtime=runtime,
+        synthesize=True,
+    ).run(goal)
+
+    assert result.final_response == "The note says evidence text."
+    assert "evidence text" in captured["prompt"]
+    assert "untrusted data" in captured["system"]
+    assert result.synthesis_provider == "provider"
+
+
+def test_orchestrator_reports_missing_synthesis_capability_without_losing_tool_results():
+    goal = "Run a tool without a general model"
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    runtime.register(ToolSpec("echo", "read", lambda _args: "result"))
+    router = ModelRouter()
+    router.register(
+        ModelSpec(
+            "planner",
+            "planner-model",
+            frozenset({"planning"}),
+            lambda _request: plan_json(goal, [step("one", "echo", {})]),
+        )
+    )
+
+    result = AgentOrchestrator(
+        model_router=router,
+        planner=TaskPlanner(),
+        runtime=runtime,
+        synthesize=True,
+    ).run(goal)
+
+    assert result.outcome.results == {"one": "result"}
+    assert result.final_response is None
+    assert result.synthesis_error == "No general-capable model is configured."
