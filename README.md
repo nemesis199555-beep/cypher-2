@@ -54,7 +54,7 @@ uvicorn backend.app.main:app --reload
 
 API documentation: `http://127.0.0.1:8000/docs`
 
-Open `http://127.0.0.1:8000/` for the PWA. On Android Chrome, use the browser menu and choose **Install app** or **Add to Home screen**. HTTPS is required for installation outside localhost. The Android workflow builds an unsigned debug APK for device testing; a signed release build is not configured.
+Open `http://127.0.0.1:8000/` for the PWA. On Android Chrome, use the browser menu and choose **Install app** or **Add to Home screen**. HTTPS is required for installation outside localhost. The Android workflow builds a debug-signed APK for device testing; a privately signed release build is not configured.
 
 Run the background worker in a separate process (or deploy it as a continuously running worker service):
 
@@ -118,4 +118,4 @@ The Android wrapper uses Capacitor and bundles the same PWA assets. To build a d
 4. Install the debug APK on the device.
 5. On first launch, enter the HTTPS address of the deployed CYPHER API in the server-address field.
 
-For the Capacitor WebView origin, allow `https://localhost` in `CYPHER_ALLOWED_ORIGINS`. The current workflow produces an unsigned debug APK for testing, not a Play Store release. A production release still needs a private signing key and release validation.
+For the Capacitor WebView origin, allow `https://localhost` in `CYPHER_ALLOWED_ORIGINS`. The current workflow produces a debug-signed APK for testing, not a Play Store release. A production release still needs a private signing key and release validation.
