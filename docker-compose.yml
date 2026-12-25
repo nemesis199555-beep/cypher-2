@@ -1,0 +1,41 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_PATH: /data/cypher.db
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+    volumes:
+      - cypher_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_PATH: /data/cypher.db
+      CYPHER_WORKER_ID: worker-main
+    command: ["python", "-m", "backend.app.worker_main"]
+    volumes:
+      - cypher_data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  cypher_data:
