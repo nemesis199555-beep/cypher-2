@@ -129,11 +129,16 @@ def run_agent_goal(owner_id: str, goal: str, database_path: str) -> dict:
         model_router=model_router,
         planner=TaskPlanner(),
         runtime=runtime,
+        synthesize=True,
     ).run(goal)
 
     return {
         "provider": result.provider,
         "model": result.model,
+        "final_response": result.final_response,
+        "synthesis_provider": result.synthesis_provider,
+        "synthesis_model": result.synthesis_model,
+        "synthesis_error": result.synthesis_error,
         "goal": result.plan.goal,
         "plan": [
             {
