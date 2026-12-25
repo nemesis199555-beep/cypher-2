@@ -62,7 +62,7 @@ Run the background worker in a separate process (or deploy it as a continuously 
 python -m backend.app.worker_main
 ```
 
-The queue uses encrypted payloads/results, owner-scoped access, worker leases, lease renewal, and bounded retries. An API process alone does not execute background jobs; at least one worker process must be running. For 24/7 operation, deploy the API and worker on an always-on host with persistent storage and process supervision.
+The queue uses encrypted payloads/results, owner-scoped access, worker leases, lease renewal, bounded retries, and capped exponential retry backoff. An API process alone does not execute background jobs; at least one worker process must be running. For 24/7 operation, deploy the API and worker on an always-on host with persistent storage and process supervision.
 
 Run tests:
 
