@@ -14,6 +14,7 @@ CYPHER is a personal AI assistant project owned and directed by its maintainer. 
 - Orchestrator that validates strict JSON plans from a model and dispatches only pre-registered tools.
 - AES-256-GCM encrypted, owner-scoped persistent memory with search, expiry metadata, and deletion.
 - Authenticated multi-provider chat API: `POST /v1/chat` accepts a prompt, task capability, system prompt, and bounded generation parameters; provider fallback is applied automatically.
+- Authenticated goal-based agent API: `POST /v1/agent/run` asks a configured model to create a strict JSON plan and execute registered memory tools through the capability-checked runtime.
 - Authenticated memory API:
   - `POST /v1/memory` — save a memory.
   - `GET /v1/memory` — search memories using `query`, `tags`, and `limit`.
@@ -72,7 +73,7 @@ This repository is an early backend foundation, not a finished Android assistant
 - A persistent orchestration/job queue or cross-process runtime state.
 - Key rotation and a managed backup/recovery workflow for encrypted memory.
 
-The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
+The agent's memory tools are owner-scoped. By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. The current agent tool catalog contains memory search and save only. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
 
 ## Licensing
 
