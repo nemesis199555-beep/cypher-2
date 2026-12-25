@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from .auth import create_access_token, decode_access_token, hash_password, verify_password
 from .config import load_settings
 from .chat_api import create_chat_router
+from .agent_api import create_agent_router
 from .memory_api import create_memory_router
 
 settings = load_settings()
@@ -87,6 +88,12 @@ app.include_router(
     )
 )
 app.include_router(create_chat_router(current_user_dependency=bearer_user_id))
+app.include_router(
+    create_agent_router(
+        current_user_dependency=bearer_user_id,
+        database_path=lambda: settings.database_path,
+    )
+)
 
 
 @app.get("/health")
