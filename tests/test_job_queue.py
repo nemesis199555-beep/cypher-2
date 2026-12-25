@@ -149,3 +149,25 @@ def test_checkpoint_columns_are_added_to_existing_queue_schema(tmp_path, monkeyp
     with sqlite3.connect(path) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(agent_jobs)")}
     assert {"checkpoint_nonce", "checkpoint_ciphertext"} <= columns
+
+@pytest.mark.parametrize("operation", ["complete", "fail", "checkpoint"])
+def test_expired_worker_cannot_mutate_job_before_reclaim(queue, tmp_path, operation):
+    job = queue.enqueue("owner-a", "agent.run", {"goal": "lease boundary"})
+    queue.claim_next("worker-1", lease_seconds=5)
+    expired_at = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    with sqlite3.connect(str(tmp_path / "jobs.sqlite3")) as db:
+        db.execute(
+            "UPDATE agent_jobs SET lease_expires_at = ? WHERE job_id = ?",
+            (expired_at, job.job_id),
+        )
+        db.commit()
+
+    assert queue.heartbeat(job.job_id, "worker-1") is False
+    with pytest.raises(JobQueueError, match="active lease"):
+        if operation == "complete":
+            queue.complete(job.job_id, "worker-1", {"stale": True})
+        elif operation == "fail":
+            queue.fail(job.job_id, "worker-1", "TimeoutError")
+        else:
+            queue.save_checkpoint(job.job_id, "worker-1", {"stale": True})
+
