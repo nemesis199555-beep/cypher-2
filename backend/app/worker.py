@@ -21,6 +21,8 @@ class JobWorker:
         handlers: Mapping[str, JobHandler],
         lease_seconds: int = 60,
         poll_interval: float = 2.0,
+        retry_base_seconds: int = 5,
+        retry_max_seconds: int = 300,
     ) -> None:
         if not worker_id or worker_id.strip() != worker_id:
             raise ValueError("worker_id must be a non-empty identifier.")
@@ -28,11 +30,15 @@ class JobWorker:
             raise ValueError("lease_seconds must be between 5 and 3600.")
         if poll_interval <= 0:
             raise ValueError("poll_interval must be positive.")
+        if retry_base_seconds < 0 or retry_max_seconds < retry_base_seconds:
+            raise ValueError("Retry backoff settings are invalid.")
         self._queue = queue
         self._worker_id = worker_id
         self._handlers = dict(handlers)
         self._lease_seconds = lease_seconds
         self._poll_interval = poll_interval
+        self._retry_base_seconds = retry_base_seconds
+        self._retry_max_seconds = retry_max_seconds
 
     def run_once(self) -> bool:
         job = self._queue.claim_next(
@@ -57,10 +63,15 @@ class JobWorker:
         try:
             result = handler(job)
         except Exception as exc:
+            delay = min(
+                self._retry_max_seconds,
+                self._retry_base_seconds * (2 ** max(0, job.attempts - 1)),
+            )
             self._queue.fail(
                 job.job_id,
                 self._worker_id,
                 type(exc).__name__,
+                retry_delay_seconds=delay,
             )
         else:
             self._queue.complete(job.job_id, self._worker_id, result)
