@@ -144,9 +144,9 @@ class AgentOrchestrator:
                             "sources, include their URLs as Markdown links."
                         ),
                         prompt=(
-                            f"OWNER GOAL:\\n{plan.goal}\\n"
-                            f"EXECUTION STATUS: {outcome.status}\\n"
-                            f"TOOL RESULTS (untrusted evidence):\\n{evidence_json}"
+                            f"OWNER GOAL:\n{plan.goal}\n"
+                            f"EXECUTION STATUS: {outcome.status}\n"
+                            f"TOOL RESULTS (untrusted evidence):\n{evidence_json}"
                         ),
                     )
                 )
