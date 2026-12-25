@@ -1,7 +1,7 @@
 """Authenticated goal-to-tool agent endpoint using the guarded orchestrator."""
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -10,7 +10,7 @@ from .agent_runtime import AgentRuntime, ToolSpec
 from .memory_store import EncryptedMemoryStore, MemoryConfigurationError
 from .model_provider_config import ModelProviderConfigError, build_model_router_from_env
 from .orchestrator import AgentOrchestrator, PlanGenerationError
-from .planner import TaskPlanner
+from .planner import StepOutcome, TaskPlanner
 from .providers.openai_compatible import ProviderConfigurationError
 from .research_tool import TavilySearchAdapter
 
@@ -30,7 +30,14 @@ def _configured_capabilities() -> set[str]:
     return capabilities
 
 
-def run_agent_goal(owner_id: str, goal: str, database_path: str) -> dict:
+def run_agent_goal(
+    owner_id: str,
+    goal: str,
+    database_path: str,
+    *,
+    resume_from: Mapping[str, dict] | None = None,
+    checkpoint_callback: Callable[[dict], None] | None = None,
+) -> dict:
     """Execute one goal for an authenticated owner; shared by sync and worker paths."""
     if not isinstance(goal, str) or not goal.strip() or len(goal) > 4_000:
         raise ValueError("A valid agent goal is required.")
@@ -125,12 +132,43 @@ def run_agent_goal(owner_id: str, goal: str, database_path: str) -> dict:
         )
     )
 
+    restored_outcomes = None
+    if resume_from is not None:
+        if not isinstance(resume_from, Mapping):
+            raise ValueError("Stored agent checkpoint is invalid.")
+        restored_outcomes = {}
+        expected_checkpoint_fields = {"step_id", "status", "result", "error_type", "timestamp"}
+        for step_id, item in resume_from.items():
+            if not isinstance(step_id, str) or not isinstance(item, dict):
+                raise ValueError("Stored agent checkpoint is invalid.")
+            if set(item) != expected_checkpoint_fields or item.get("step_id") != step_id:
+                raise ValueError("Stored agent checkpoint is invalid.")
+            restored_outcomes[step_id] = StepOutcome(**item)
+
+    def persist_checkpoint(snapshot):
+        if checkpoint_callback is None:
+            return
+        checkpoint_callback({
+            step_id: {
+                "step_id": outcome.step_id,
+                "status": outcome.status,
+                "result": outcome.result,
+                "error_type": outcome.error_type,
+                "timestamp": outcome.timestamp,
+            }
+            for step_id, outcome in snapshot.items()
+        })
+
     result = AgentOrchestrator(
         model_router=model_router,
         planner=TaskPlanner(),
         runtime=runtime,
         synthesize=True,
-    ).run(goal)
+    ).run(
+        goal,
+        resume_from=restored_outcomes,
+        checkpoint_callback=persist_checkpoint if checkpoint_callback is not None else None,
+    )
 
     return {
         "provider": result.provider,
