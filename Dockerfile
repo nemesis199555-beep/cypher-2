@@ -16,7 +16,8 @@ RUN useradd --system --uid 10001 --create-home cypher \
     && mkdir -p /data \
     && chown -R cypher:cypher /app /data
 
-USER cypher
+# Railway mounts persistent volumes after image creation; the start command
+# fixes the mounted directory ownership before dropping privileges to cypher.
 EXPOSE 8000
 
 CMD ["sh", "-c", "uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
