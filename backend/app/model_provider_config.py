@@ -1,0 +1,86 @@
+"""Environment-driven registration for multiple OpenAI-compatible model providers."""
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping
+
+from .model_router import ModelRouter, ModelSpec
+from .providers.openai_compatible import OpenAICompatibleAdapter
+
+
+_PROVIDER_ID = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
+_CAPABILITY = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+
+
+class ModelProviderConfigError(ValueError):
+    """Provider environment configuration is invalid."""
+
+
+def build_model_router_from_env(
+    environ: Mapping[str, str] | None = None,
+) -> ModelRouter:
+    """Register providers listed in CYPHER_MODEL_PROVIDERS.
+
+    For each comma-separated ID (for example PRIMARY,BACKUP), configure:
+      CYPHER_MODEL_<ID>_BASE_URL
+      CYPHER_MODEL_<ID>_NAME
+      CYPHER_MODEL_<ID>_API_KEY_ENV
+      CYPHER_MODEL_<ID>_CAPABILITIES (optional, comma-separated)
+      CYPHER_MODEL_<ID>_PRIORITY (optional integer)
+
+    API key values are never read into this configuration object; adapters read
+    the named secret environment variable only when a request is made.
+    """
+    values = os.environ if environ is None else environ
+    router = ModelRouter()
+    raw_ids = values.get("CYPHER_MODEL_PROVIDERS", "")
+    if not raw_ids.strip():
+        return router
+
+    provider_ids = [item.strip().upper() for item in raw_ids.split(",")]
+    if any(not _PROVIDER_ID.fullmatch(item) for item in provider_ids):
+        raise ModelProviderConfigError("CYPHER_MODEL_PROVIDERS contains an invalid provider ID.")
+    if len(set(provider_ids)) != len(provider_ids):
+        raise ModelProviderConfigError("CYPHER_MODEL_PROVIDERS contains duplicate IDs.")
+
+    for index, provider_id in enumerate(provider_ids):
+        prefix = f"CYPHER_MODEL_{provider_id}_"
+        base_url = values.get(prefix + "BASE_URL", "").strip()
+        model_name = values.get(prefix + "NAME", "").strip()
+        api_key_env = values.get(prefix + "API_KEY_ENV", "").strip()
+        raw_capabilities = values.get(
+            prefix + "CAPABILITIES", "general,planning,coding,research"
+        )
+        capabilities = frozenset(
+            item.strip().lower() for item in raw_capabilities.split(",") if item.strip()
+        )
+        try:
+            priority = int(values.get(prefix + "PRIORITY", str(len(provider_ids) - index)))
+        except ValueError:
+            raise ModelProviderConfigError(
+                f"{prefix}PRIORITY must be an integer."
+            ) from None
+
+        if not base_url or not model_name or not api_key_env:
+            raise ModelProviderConfigError(
+                f"{prefix}BASE_URL, NAME, and API_KEY_ENV are required."
+            )
+        if not capabilities or any(not _CAPABILITY.fullmatch(item) for item in capabilities):
+            raise ModelProviderConfigError(f"{prefix}CAPABILITIES contains an invalid value.")
+
+        adapter = OpenAICompatibleAdapter(
+            base_url=base_url,
+            model=model_name,
+            api_key_env=api_key_env,
+        )
+        router.register(
+            ModelSpec(
+                provider=provider_id.lower(),
+                model=model_name,
+                capabilities=capabilities,
+                adapter=adapter,
+                priority=priority,
+            )
+        )
+    return router
