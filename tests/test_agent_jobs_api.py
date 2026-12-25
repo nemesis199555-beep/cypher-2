@@ -93,3 +93,45 @@ def test_running_job_cannot_be_cancelled(client, monkeypatch):
     assert client.delete(
         f"/v1/agent/jobs/{job_id}", headers={"X-Owner": "owner-a"}
     ).status_code == 409
+
+
+def test_scheduled_job_is_persisted_for_future_execution(client):
+    from datetime import datetime, timedelta, timezone
+
+    run_at = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    created = client.post(
+        "/v1/agent/jobs",
+        headers={"X-Owner": "owner-a"},
+        json={"goal": "run later", "run_at": run_at},
+    )
+    assert created.status_code == 202
+    scheduled = datetime.fromisoformat(created.json()["available_at"])
+    assert scheduled > datetime.now(timezone.utc)
+
+
+@pytest.mark.parametrize(
+    "run_at",
+    [
+        "2030-01-01T12:00:00",
+        "2020-01-01T12:00:00+00:00",
+    ],
+)
+def test_scheduled_job_rejects_ambiguous_or_past_times(client, run_at):
+    response = client.post(
+        "/v1/agent/jobs",
+        headers={"X-Owner": "owner-a"},
+        json={"goal": "invalid schedule", "run_at": run_at},
+    )
+    assert response.status_code == 422
+
+
+def test_scheduled_job_rejects_times_beyond_one_year(client):
+    from datetime import datetime, timedelta, timezone
+
+    run_at = (datetime.now(timezone.utc) + timedelta(days=366)).isoformat()
+    response = client.post(
+        "/v1/agent/jobs",
+        headers={"X-Owner": "owner-a"},
+        json={"goal": "too far", "run_at": run_at},
+    )
+    assert response.status_code == 422
