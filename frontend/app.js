@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const API_BASE = (window.CYPHER_API_BASE_URL || "").replace(/\/$/, "");
+  let API_BASE = (localStorage.getItem("cypher_api_base_url") || window.CYPHER_API_BASE_URL || "").replace(/\/$/, "");
   const $ = (id) => document.getElementById(id);
   const state = { token: sessionStorage.getItem("cypher_token") || "", email: "", conversationId: sessionStorage.getItem("cypher_conversation_id") || null };
 
@@ -73,6 +73,33 @@
       setMessage("auth-message", error.message, true);
     }
   }
+
+  $("server-url").value = API_BASE;
+  $("save-server-url").addEventListener("click", () => {
+    const value = $("server-url").value.trim().replace(/\/$/, "");
+    if (value) {
+      let parsed;
+      try {
+        parsed = new URL(value);
+      } catch {
+        setMessage("server-message", "نشانی سرور معتبر نیست.", true);
+        return;
+      }
+      const localHost = ["localhost", "127.0.0.1"].includes(parsed.hostname);
+      if ((parsed.protocol !== "https:" && !(localHost && parsed.protocol === "http:")) ||
+          parsed.username || parsed.password || parsed.search || parsed.hash ||
+          (parsed.pathname && parsed.pathname !== "/")) {
+        setMessage("server-message", "سرور باید HTTPS باشد و فقط نشانی اصلی دامنه را وارد کن.", true);
+        return;
+      }
+      API_BASE = parsed.origin;
+    } else {
+      API_BASE = "";
+    }
+    localStorage.setItem("cypher_api_base_url", API_BASE);
+    setMessage("server-message", "نشانی سرور ذخیره شد.");
+    checkHealth();
+  });
 
   $("auth-form").addEventListener("submit", (event) => {
     event.preventDefault();
