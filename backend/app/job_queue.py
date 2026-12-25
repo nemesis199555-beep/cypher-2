@@ -99,6 +99,27 @@ class EncryptedJobQueue:
                 "ON agent_jobs(owner_id, created_at)"
             )
 
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS recurring_agent_schedules (
+                    schedule_id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    enabled INTEGER NOT NULL,
+                    interval_seconds INTEGER NOT NULL,
+                    next_run_at TEXT NOT NULL,
+                    max_attempts INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    last_enqueued_at TEXT,
+                    payload_nonce BLOB NOT NULL,
+                    payload_ciphertext BLOB NOT NULL
+                )
+                """
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_recurring_due "
+                "ON recurring_agent_schedules(enabled, next_run_at)"
+            )
+
     def enqueue(
         self,
         owner_id: str,
@@ -141,6 +162,175 @@ class EncryptedJobQueue:
                 ),
             )
         return self.get(owner_id, job_id)  # type: ignore[return-value]
+
+    def create_recurring_schedule(
+        self,
+        owner_id: str,
+        goal: str,
+        *,
+        interval_seconds: int,
+        max_attempts: int = 3,
+        start_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        self._validate_token(owner_id, "owner_id", 128)
+        if not isinstance(goal, str) or not goal.strip() or len(goal) > 4_000:
+            raise ValueError("Recurring goal must contain 1 to 4000 characters.")
+        if not 60 <= interval_seconds <= 31_536_000:
+            raise ValueError("interval_seconds must be between 60 and 31536000.")
+        if not 1 <= max_attempts <= 10:
+            raise ValueError("max_attempts must be between 1 and 10.")
+        now = datetime.now(timezone.utc)
+        first_run = self._format_time(start_at) if start_at else (now + timedelta(seconds=interval_seconds)).isoformat()
+        if first_run <= now.isoformat() or first_run > (now + timedelta(days=365)).isoformat():
+            raise ValueError("First recurring run must be within the next 365 days.")
+        schedule_id = uuid4().hex
+        payload = self._json_bytes({"goal": goal}, self.MAX_PAYLOAD_BYTES, "recurring payload")
+        nonce = os.urandom(12)
+        ciphertext = self._cipher.encrypt(
+            nonce, payload, self._aad(owner_id, schedule_id, "recurring-payload")
+        )
+        self.initialize()
+        with self._connect() as db:
+            db.execute(
+                """
+                INSERT INTO recurring_agent_schedules (
+                    schedule_id, owner_id, enabled, interval_seconds, next_run_at,
+                    max_attempts, created_at, payload_nonce, payload_ciphertext
+                ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?)
+                """,
+                (schedule_id, owner_id, interval_seconds, first_run, max_attempts,
+                 now.isoformat(), nonce, ciphertext),
+            )
+        return self.get_recurring_schedule(owner_id, schedule_id)
+
+    def get_recurring_schedule(self, owner_id: str, schedule_id: str) -> dict[str, Any] | None:
+        self._validate_token(owner_id, "owner_id", 128)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM recurring_agent_schedules WHERE owner_id = ? AND schedule_id = ?",
+                (owner_id, schedule_id),
+            ).fetchone()
+        return self._recurring_record(row) if row is not None else None
+
+    def list_recurring_schedules(self, owner_id: str, *, limit: int = 50) -> tuple[dict[str, Any], ...]:
+        self._validate_token(owner_id, "owner_id", 128)
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM recurring_agent_schedules WHERE owner_id = ? "
+                "ORDER BY created_at DESC LIMIT ?", (owner_id, limit)
+            ).fetchall()
+        return tuple(self._recurring_record(row) for row in rows)
+
+    def set_recurring_enabled(self, owner_id: str, schedule_id: str, enabled: bool) -> bool:
+        self._validate_token(owner_id, "owner_id", 128)
+        if not isinstance(enabled, bool):
+            raise ValueError("enabled must be boolean.")
+        now = datetime.now(timezone.utc)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT interval_seconds, next_run_at FROM recurring_agent_schedules "
+                "WHERE owner_id = ? AND schedule_id = ?", (owner_id, schedule_id)
+            ).fetchone()
+            if row is None:
+                return False
+            if enabled:
+                next_run = datetime.fromisoformat(row["next_run_at"])
+                if next_run <= now:
+                    next_run = now + timedelta(seconds=row["interval_seconds"])
+                cursor = db.execute(
+                    "UPDATE recurring_agent_schedules SET enabled = 1, next_run_at = ? "
+                    "WHERE owner_id = ? AND schedule_id = ?",
+                    (next_run.astimezone(timezone.utc).isoformat(), owner_id, schedule_id)
+                )
+            else:
+                cursor = db.execute(
+                    "UPDATE recurring_agent_schedules SET enabled = 0 "
+                    "WHERE owner_id = ? AND schedule_id = ?", (owner_id, schedule_id)
+                )
+        return cursor.rowcount == 1
+
+    def delete_recurring_schedule(self, owner_id: str, schedule_id: str) -> bool:
+        self._validate_token(owner_id, "owner_id", 128)
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM recurring_agent_schedules WHERE owner_id = ? AND schedule_id = ?",
+                (owner_id, schedule_id)
+            )
+        return cursor.rowcount == 1
+
+    def dispatch_due_recurring(self, *, limit: int = 20) -> int:
+        """Atomically enqueue at most one catch-up run per due schedule."""
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        now = datetime.now(timezone.utc)
+        now_text = now.isoformat()
+        dispatched = 0
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                rows = db.execute(
+                    "SELECT * FROM recurring_agent_schedules "
+                    "WHERE enabled = 1 AND next_run_at <= ? "
+                    "ORDER BY next_run_at ASC LIMIT ?", (now_text, limit)
+                ).fetchall()
+                for row in rows:
+                    schedule_id = row["schedule_id"]
+                    owner_id = row["owner_id"]
+                    payload = self._decrypt_json(
+                        row["payload_nonce"], row["payload_ciphertext"],
+                        self._aad(owner_id, schedule_id, "recurring-payload")
+                    )
+                    job_id = uuid4().hex
+                    job_payload = self._json_bytes(payload, self.MAX_PAYLOAD_BYTES, "payload")
+                    nonce = os.urandom(12)
+                    ciphertext = self._cipher.encrypt(
+                        nonce, job_payload, self._aad(owner_id, job_id, "payload")
+                    )
+                    db.execute(
+                        """
+                        INSERT INTO agent_jobs (
+                            job_id, owner_id, job_type, status, attempts, max_attempts,
+                            created_at, updated_at, available_at, payload_nonce, payload_ciphertext
+                        ) VALUES (?, ?, 'agent.run', 'queued', 0, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (job_id, owner_id, row["max_attempts"], now_text, now_text,
+                         now_text, nonce, ciphertext)
+                    )
+                    due = datetime.fromisoformat(row["next_run_at"]).astimezone(timezone.utc)
+                    interval = timedelta(seconds=row["interval_seconds"])
+                    next_run = due + interval
+                    if next_run <= now:
+                        missed = int((now - next_run).total_seconds() // interval.total_seconds()) + 1
+                        next_run += interval * missed
+                    db.execute(
+                        "UPDATE recurring_agent_schedules SET next_run_at = ?, last_enqueued_at = ? "
+                        "WHERE schedule_id = ? AND enabled = 1",
+                        (next_run.isoformat(), now_text, schedule_id)
+                    )
+                    dispatched += 1
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+        return dispatched
+
+    def _recurring_record(self, row: sqlite3.Row) -> dict[str, Any]:
+        payload = self._decrypt_json(
+            row["payload_nonce"], row["payload_ciphertext"],
+            self._aad(row["owner_id"], row["schedule_id"], "recurring-payload")
+        )
+        return {
+            "schedule_id": row["schedule_id"],
+            "enabled": bool(row["enabled"]),
+            "interval_seconds": row["interval_seconds"],
+            "next_run_at": row["next_run_at"],
+            "max_attempts": row["max_attempts"],
+            "created_at": row["created_at"],
+            "last_enqueued_at": row["last_enqueued_at"],
+            "goal": payload["goal"],
+        }
 
     def claim_next(self, worker_id: str, *, lease_seconds: int = 60) -> JobRecord | None:
         self._validate_token(worker_id, "worker_id", 128)
