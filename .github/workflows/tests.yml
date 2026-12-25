@@ -20,7 +20,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run authentication tests
+      - name: Check PWA JavaScript and manifest
+        run: |
+          node --check frontend/app.js
+          node --check frontend/config.js
+          node --check frontend/sw.js
+          python -m json.tool frontend/manifest.webmanifest > /dev/null
+      - name: Run backend tests
         env:
           JWT_SECRET: ci-only-test-secret-not-for-production-123456
         run: python -m pytest -q
