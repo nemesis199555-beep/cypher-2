@@ -1,0 +1,8 @@
+{
+  "appId": "com.cypher.assistant",
+  "appName": "CYPHER",
+  "webDir": "frontend",
+  "server": {
+    "androidScheme": "https"
+  }
+}
