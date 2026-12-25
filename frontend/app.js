@@ -290,11 +290,26 @@
   $("job-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const goal = $("job-goal").value.trim();
+    const localRunAt = $("job-run-at").value;
     if (!goal) return;
+    const payload = { goal };
+    if (localRunAt) {
+      const scheduledDate = new Date(localRunAt);
+      if (Number.isNaN(scheduledDate.getTime())) {
+        setMessage("jobs-message", "زمان انتخاب‌شده معتبر نیست.", true);
+        return;
+      }
+      if (scheduledDate.getTime() <= Date.now()) {
+        setMessage("jobs-message", "زمان اجرا باید در آینده باشد.", true);
+        return;
+      }
+      payload.run_at = scheduledDate.toISOString();
+    }
     try {
-      await api("/v1/agent/jobs", { method: "POST", body: JSON.stringify({ goal }) });
+      await api("/v1/agent/jobs", { method: "POST", body: JSON.stringify(payload) });
       $("job-goal").value = "";
-      setMessage("jobs-message", "کار در صف پس‌زمینه ثبت شد.");
+      $("job-run-at").value = "";
+      setMessage("jobs-message", localRunAt ? "کار برای زمان انتخاب‌شده برنامه‌ریزی شد." : "کار در صف پس‌زمینه ثبت شد.");
       await loadJobs();
     } catch (error) {
       setMessage("jobs-message", error.message, true);
@@ -320,6 +335,11 @@
         const status = document.createElement("small");
         status.textContent = "وضعیت: " + job.status + " · تلاش: " + job.attempts + "/" + job.max_attempts;
         card.append(title, status);
+        if (job.status === "queued" && job.available_at) {
+          const scheduled = document.createElement("small");
+          scheduled.textContent = "زمان اجرا: " + new Date(job.available_at).toLocaleString();
+          card.append(scheduled);
+        }
         if (job.result) {
           const resultText = document.createElement("p");
           resultText.textContent = JSON.stringify(job.result, null, 2);
