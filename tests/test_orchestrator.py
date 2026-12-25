@@ -6,7 +6,7 @@ import pytest
 from backend.app.agent_runtime import AgentRuntime, ToolSpec
 from backend.app.model_router import ModelRouter, ModelSpec
 from backend.app.orchestrator import AgentOrchestrator, PlanGenerationError
-from backend.app.planner import TaskPlanner
+from backend.app.planner import StepOutcome, TaskPlanner
 
 
 def make_orchestrator(plan_text, *, runtime=None):
@@ -275,3 +275,38 @@ def test_orchestrator_reports_missing_synthesis_capability_without_losing_tool_r
     assert result.outcome.results == {"one": "result"}
     assert result.final_response is None
     assert result.synthesis_error == "No general-capable model is configured."
+
+
+def test_orchestrator_restores_completed_steps_and_persists_new_checkpoints():
+    goal = "Run two resumable steps"
+    calls = []
+    saved = []
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    runtime.register(ToolSpec("first", "read", lambda _args: calls.append("first") or "first-result"))
+    runtime.register(ToolSpec("second", "read", lambda _args: calls.append("second") or "second-result"))
+    orchestrator = make_orchestrator(
+        plan_json(
+            goal,
+            [step("first", "first"), step("second", "second", depends_on=["first"])],
+        ),
+        runtime=runtime,
+    )
+
+    result = orchestrator.run(
+        goal,
+        resume_from={
+            "first": StepOutcome(
+                step_id="first", status="succeeded", result="persisted-result"
+            )
+        },
+        checkpoint_callback=lambda snapshot: saved.append(dict(snapshot)),
+    )
+
+    assert result.outcome.status == "succeeded"
+    assert result.outcome.results == {
+        "first": "persisted-result",
+        "second": "second-result",
+    }
+    assert calls == ["second"]
+    assert len(saved) == 1
+    assert saved[0]["second"].status == "succeeded"
