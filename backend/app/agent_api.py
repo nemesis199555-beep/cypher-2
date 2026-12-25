@@ -28,6 +28,103 @@ def _configured_capabilities() -> set[str]:
     return capabilities
 
 
+def run_agent_goal(owner_id: str, goal: str, database_path: str) -> dict:
+    """Execute one goal for an authenticated owner; shared by sync and worker paths."""
+    if not isinstance(goal, str) or not goal.strip() or len(goal) > 4_000:
+        raise ValueError("A valid agent goal is required.")
+
+    memory = EncryptedMemoryStore(database_path)
+    memory.initialize()
+    capabilities = _configured_capabilities()
+    model_router = build_model_router_from_env()
+
+    runtime = AgentRuntime(granted_capabilities=capabilities)
+    runtime.register(
+        ToolSpec(
+            name="memory.search",
+            capability="memory.read",
+            handler=lambda args: [
+                _serialize_memory(item)
+                for item in memory.search(
+                    owner_id,
+                    query=args.get("query", ""),
+                    tags=args.get("tags", []),
+                    limit=args.get("limit", 20),
+                )
+            ],
+            description="Search saved memories belonging only to the authenticated owner.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "maxLength": 200},
+                    "tags": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {"type": "string"},
+                    },
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                },
+                "additionalProperties": False,
+            },
+        )
+    )
+    runtime.register(
+        ToolSpec(
+            name="memory.save",
+            capability="memory.write",
+            handler=lambda args: _serialize_memory(
+                memory.add(owner_id, args["content"], tags=args.get("tags", []))
+            ),
+            description="Save a new persistent memory for the authenticated owner.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "content": {"type": "string", "minLength": 1, "maxLength": 16_000},
+                    "tags": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {"type": "string"},
+                    },
+                },
+                "required": ["content"],
+                "additionalProperties": False,
+            },
+        )
+    )
+
+    result = AgentOrchestrator(
+        model_router=model_router,
+        planner=TaskPlanner(),
+        runtime=runtime,
+    ).run(goal)
+
+    return {
+        "provider": result.provider,
+        "model": result.model,
+        "goal": result.plan.goal,
+        "plan": [
+            {
+                "step_id": step.step_id,
+                "description": step.description,
+                "tool_name": step.tool_name,
+                "depends_on": list(step.depends_on),
+            }
+            for step in result.plan.steps
+        ],
+        "status": result.outcome.status,
+        "steps": [
+            {
+                "step_id": step.step_id,
+                "status": step.status,
+                "result": step.result,
+                "error_type": step.error_type,
+                "timestamp": step.timestamp,
+            }
+            for step in result.outcome.steps
+        ],
+    }
+
+
 def create_agent_router(
     *,
     current_user_dependency: Callable,
@@ -42,132 +139,34 @@ def create_agent_router(
     ) -> dict:
         if not request.goal.strip():
             raise HTTPException(status_code=422, detail="Goal cannot be blank.")
-
+        path = database_path() if callable(database_path) else database_path
         try:
-            path = database_path() if callable(database_path) else database_path
-            memory = EncryptedMemoryStore(path)
-            memory.initialize()
-            capabilities = _configured_capabilities()
-            model_router = build_model_router_from_env()
+            return run_agent_goal(owner_id, request.goal, path)
         except MemoryConfigurationError:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Encrypted memory is not configured on this deployment.",
-            ) from None
-        except (ModelProviderConfigError, ValueError, RuntimeError):
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Agent configuration is invalid.",
-            ) from None
-
-        runtime = AgentRuntime(granted_capabilities=capabilities)
-        runtime.register(
-            ToolSpec(
-                name="memory.search",
-                capability="memory.read",
-                handler=lambda args: [
-                    {
-                        "memory_id": item.memory_id,
-                        "content": item.content,
-                        "tags": list(item.tags),
-                        "created_at": item.created_at,
-                        "expires_at": item.expires_at,
-                    }
-                    for item in memory.search(
-                        owner_id,
-                        query=args.get("query", ""),
-                        tags=args.get("tags", []),
-                        limit=args.get("limit", 20),
-                    )
-                ],
-                description="Search saved memories belonging only to the authenticated owner.",
-                input_schema={
-                    "type": "object",
-                    "properties": {
-                        "query": {"type": "string", "maxLength": 200},
-                        "tags": {
-                            "type": "array",
-                            "maxItems": 20,
-                            "items": {"type": "string"},
-                        },
-                        "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-                    },
-                    "additionalProperties": False,
-                },
-            )
-        )
-        runtime.register(
-            ToolSpec(
-                name="memory.save",
-                capability="memory.write",
-                handler=lambda args: _serialize_memory(
-                    memory.add(owner_id, args["content"], tags=args.get("tags", []))
-                ),
-                description="Save a new persistent memory for the authenticated owner.",
-                input_schema={
-                    "type": "object",
-                    "properties": {
-                        "content": {"type": "string", "minLength": 1, "maxLength": 16_000},
-                        "tags": {
-                            "type": "array",
-                            "maxItems": 20,
-                            "items": {"type": "string"},
-                        },
-                    },
-                    "required": ["content"],
-                    "additionalProperties": False,
-                },
-            )
-        )
-
-        orchestrator = AgentOrchestrator(
-            model_router=model_router,
-            planner=TaskPlanner(),
-            runtime=runtime,
-        )
-        try:
-            result = orchestrator.run(request.goal)
-        except LookupError:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="No configured model supports agent planning.",
-            ) from None
-        except RuntimeError:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="All configured model providers failed.",
             ) from None
         except PlanGenerationError:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="The model returned an invalid agent plan.",
             ) from None
-
-        return {
-            "provider": result.provider,
-            "model": result.model,
-            "goal": result.plan.goal,
-            "plan": [
-                {
-                    "step_id": step.step_id,
-                    "description": step.description,
-                    "tool_name": step.tool_name,
-                    "depends_on": list(step.depends_on),
-                }
-                for step in result.plan.steps
-            ],
-            "status": result.outcome.status,
-            "steps": [
-                {
-                    "step_id": step.step_id,
-                    "status": step.status,
-                    "result": step.result,
-                    "error_type": step.error_type,
-                    "timestamp": step.timestamp,
-                }
-                for step in result.outcome.steps
-            ],
-        }
+        except LookupError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No configured model supports agent planning.",
+            ) from None
+        except (ModelProviderConfigError, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Agent configuration is invalid.",
+            ) from None
+        except RuntimeError:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="All configured model providers failed.",
+            ) from None
 
     return router
 
