@@ -90,3 +90,18 @@ The agent's memory tools are owner-scoped. By default, `CYPHER_AGENT_CAPABILITIE
 ## Licensing
 
 No open-source license has been selected. All rights not expressly granted remain with the respective rights holder.
+
+
+## Docker deployment
+
+For a persistent API plus background worker:
+
+```bash
+cp .env.example .env
+# Edit .env and set JWT_SECRET, CYPHER_MEMORY_KEY, and model provider secrets.
+docker compose up -d --build
+docker compose ps
+docker compose logs -f api worker
+```
+
+The Compose stack runs the API and worker as separate restartable services and shares the encrypted SQLite database through the `cypher_data` volume. Put a TLS reverse proxy in front of the API before exposing it to the public internet; do not expose an unauthenticated plain-HTTP deployment directly. Keep `.env` and encryption-key backups private. Losing `CYPHER_MEMORY_KEY` makes encrypted memories, conversations, and queued job data unreadable.
