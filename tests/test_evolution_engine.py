@@ -32,3 +32,31 @@ def test_engine_bounds_queries_and_result_counts(tmp_path):
     engine = EvolutionEngine(EvolutionJournal(str(tmp_path / "evolution.db")), lambda _args: [])
     with pytest.raises(ValueError): engine.discover("owner-a", " ")
     with pytest.raises(ValueError): engine.discover("owner-a", "research", max_results=99)
+
+@pytest.mark.parametrize("url", [
+    "https://localhost/private",
+    "https://service.local/private",
+    "https://127.0.0.1/private",
+    "https://10.0.0.8/private",
+    "https://192.168.1.10/private",
+    "https://[::1]/private",
+    "https://example.org:8443/private",
+])
+def test_private_or_nonstandard_network_urls_are_rejected(tmp_path, url):
+    journal = EvolutionJournal(str(tmp_path / "evolution.db"))
+    journal.initialize()
+    saved = journal.record_findings(
+        "owner-a",
+        [{"title": "not public", "url": url, "content": "must not be stored"}],
+    )
+    assert saved == []
+
+
+def test_public_https_url_is_still_accepted(tmp_path):
+    journal = EvolutionJournal(str(tmp_path / "evolution.db"))
+    journal.initialize()
+    saved = journal.record_findings(
+        "owner-a",
+        [{"title": "public", "url": "https://example.org/research", "content": "public source"}],
+    )
+    assert len(saved) == 1
