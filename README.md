@@ -8,7 +8,7 @@ CYPHER is a personal AI assistant project owned and directed by its maintainer. 
 - Argon2id password hashing and short-lived JWT access tokens.
 - Authenticated current-user endpoint.
 - Provider-agnostic model router with capability matching, priority, fallback, and redacted audit events.
-- Native Anthropic Messages and Google Gemini adapters plus an OpenAI Chat Completions-compatible adapter. No external model is active until the owner supplies valid API credentials and provider model IDs.
+- Native Anthropic Messages and Google Gemini adapters plus OpenAI-compatible cloud and owner-controlled loopback-local inference adapters. No external model is active until the owner supplies valid API credentials and provider model IDs.
 - Dependency-aware task planner with cycle detection and partial-failure handling.
 - Agent tool runtime with explicit capability grants, approval gates, and an audit log.
 - Orchestrator that validates strict JSON plans from a model, dispatches only pre-registered tools, and synthesizes a final response grounded in tool results.
@@ -74,6 +74,20 @@ python -m pytest -q
 ## Model provider integration
 
 `OpenAICompatibleAdapter` accepts an HTTPS base URL, a model name, and the name of an environment variable containing the provider API key. The key itself is read at request time and is not stored in the repository.
+
+For owner-controlled local inference, configure a provider with `PROTOCOL=local-openai-compatible`. This uses the same chat-completions adapter but permits unauthenticated HTTP only when the endpoint resolves to a loopback host (`localhost`, `127.0.0.1`, or `::1`). Example for a local Ollama server:
+
+```dotenv
+CYPHER_MODEL_PROVIDERS=LOCAL
+CYPHER_MODEL_LOCAL_PROTOCOL=local-openai-compatible
+CYPHER_MODEL_LOCAL_BASE_URL=http://127.0.0.1:11434/v1
+CYPHER_MODEL_LOCAL_NAME=qwen3-local
+CYPHER_MODEL_LOCAL_API_KEY_ENV=
+CYPHER_MODEL_LOCAL_CAPABILITIES=general,planning,coding
+CYPHER_MODEL_LOCAL_PRIORITY=100
+```
+
+For `llama.cpp`, use its loopback server URL (commonly `http://127.0.0.1:9931/v1`) and the exact model identifier accepted by that server. Keep the inference server bound to loopback; do not expose an unauthenticated local endpoint to a network. A remote self-hosted endpoint must use HTTPS and a configured API-key environment variable. CYPHER does not download, host, or train model weights automatically; the model runtime and weights must be installed on hardware controlled by the owner.
 
 `build_model_router_from_env()` registers one or more providers from the `CYPHER_MODEL_PROVIDERS` environment setting. Each provider has its own protocol (`openai-compatible`, native `anthropic`, or native `gemini`), HTTPS base URL, model name, API-key environment-variable name, capability list, and priority. The router falls back to the next eligible provider when one fails. Keep the actual API-key values in deployment secrets; never put them in `.env.example` or source control. A compatible endpoint is not automatically equivalent to a provider's full native API.
 
