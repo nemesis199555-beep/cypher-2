@@ -145,6 +145,15 @@ def run_agent_goal(owner_id: str, goal: str, database_path: str) -> dict:
             for step in result.plan.steps
         ],
         "status": result.outcome.status,
+        "evaluation": {
+            "status": result.evaluation.status,
+            "score": result.evaluation.score,
+            "completed_steps": result.evaluation.completed_steps,
+            "failed_steps": result.evaluation.failed_steps,
+            "blocked_steps": result.evaluation.blocked_steps,
+            "warnings": list(result.evaluation.warnings),
+            "next_action": result.evaluation.next_action,
+        },
         "steps": [
             {
                 "step_id": step.step_id,
