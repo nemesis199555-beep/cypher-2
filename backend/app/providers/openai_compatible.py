@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-from .model_router import ModelRequest
+from ..model_router import ModelRequest
 
 
 class ProviderConfigurationError(RuntimeError):
