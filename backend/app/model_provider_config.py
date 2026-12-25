@@ -38,10 +38,15 @@ def build_model_router_from_env(
     values = os.environ if environ is None else environ
     router = ModelRouter()
     raw_ids = values.get("CYPHER_MODEL_PROVIDERS", "").strip()
-    # Hugging Face can be enabled with a single Codespaces/deployment secret.
-    # Do not silently override an explicit provider list; this is only a
-    # convenience default when the owner has supplied HF_TOKEN.
-    if not raw_ids and values.get("HF_TOKEN", "").strip():
+    # Cloud inference can incur charges. A credential alone must never
+    # activate a provider: Hugging Face is opt-in and requires an explicit
+    # enable flag. Explicit provider lists remain an owner-controlled choice.
+    hf_enabled = values.get("CYPHER_MODEL_HUGGINGFACE_ENABLED", "").strip().lower()
+    if (
+        not raw_ids
+        and hf_enabled in {"1", "true", "yes", "on"}
+        and values.get("HF_TOKEN", "").strip()
+    ):
         raw_ids = "HUGGINGFACE"
     if not raw_ids:
         return router
@@ -61,7 +66,7 @@ def build_model_router_from_env(
         ).strip()
         model_name = values.get(
             prefix + "NAME",
-            "deepseek-ai/DeepSeek-V4.1-Flash:cheapest" if is_huggingface_default else "",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1214" if is_huggingface_default else "",
         ).strip()
         api_key_env = values.get(
             prefix + "API_KEY_ENV",
