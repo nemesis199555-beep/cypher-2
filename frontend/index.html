@@ -127,6 +127,18 @@
               <small class="subtle">زمان بر اساس منطقه زمانی دستگاه ثبت می‌شود. حداکثر تا یک سال آینده.</small>
               <button class="primary-button" type="submit">ثبت کار</button>
             </form>
+            <div class="section-divider"></div>
+            <h3>مأموریت‌های تکرارشونده</h3>
+            <p class="section-intro">یک مأموریت را با فاصله زمانی ثابت اجرا کن. سایفر بعد از هر اجرا نوبت بعدی را ثبت می‌کند؛ برای توقف می‌توانی برنامه را مکث کنی.</p>
+            <form id="recurring-job-form" class="stack-form compact-form">
+              <label for="recurring-job-goal">هدف مأموریت تکرارشونده</label>
+              <textarea id="recurring-job-goal" rows="2" maxlength="4000" required placeholder="مثلاً: هر روز وضعیت پروژه را بررسی و گزارش کن."></textarea>
+              <label for="recurring-job-interval">فاصله اجرا (ثانیه)</label>
+              <input id="recurring-job-interval" type="number" min="60" max="31536000" step="1" value="86400" required>
+              <small class="subtle">حداقل ۶۰ ثانیه؛ مقدار پیش‌فرض یک روز است.</small>
+              <button class="primary-button" type="submit">ساخت برنامه تکرارشونده</button>
+            </form>
+            <div id="recurring-job-list" class="item-list" aria-live="polite"></div>
             <div id="job-list" class="item-list" aria-live="polite"></div>
             <p id="jobs-message" class="message" role="status"></p>
           </section>
