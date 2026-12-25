@@ -42,6 +42,7 @@ class JobWorker:
         self._retry_max_seconds = retry_max_seconds
 
     def run_once(self) -> bool:
+        self._queue.dispatch_due_recurring()
         job = self._queue.claim_next(
             self._worker_id, lease_seconds=self._lease_seconds
         )
