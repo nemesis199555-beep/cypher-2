@@ -13,6 +13,7 @@ CYPHER is a personal AI assistant project owned and directed by its maintainer. 
 - Agent tool runtime with explicit capability grants, approval gates, and an audit log.
 - Orchestrator that validates strict JSON plans from a model, dispatches only pre-registered tools, and synthesizes a final response grounded in tool results.
 - Deterministic self-evaluator that scores execution completeness, identifies failed/blocked steps and empty research results, and proposes the next recovery action.
+- Initial Evolution Engine: bounded public AI-research discovery, owner-scoped SQLite findings journal, source-backed improvement proposals, and explicit `pending_review` status. Research results are treated as untrusted data; this module does not modify or deploy application code.
 - AES-256-GCM encrypted, owner-scoped persistent memory with search, expiry metadata, and deletion.
 - Authenticated multi-provider chat API: `POST /v1/chat` accepts a prompt, task capability, system prompt, and bounded generation parameters; provider fallback is applied automatically. Conversation turns are encrypted at rest and owner-scoped.
 - Authenticated goal-based agent API: `POST /v1/agent/run` asks a configured model to create a strict JSON plan, execute registered tools through the capability-checked runtime, and synthesize a final response grounded in tool results.
@@ -86,7 +87,7 @@ This is an early, testable MVP foundation rather than a finished production assi
 - A scheduler for recurring jobs and durable orchestration checkpoints for resuming multi-step plans after process restarts.
 - API rate limiting, account recovery flows, key rotation, and a managed encrypted-backup/recovery workflow.
 
-By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
+By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The Evolution Engine tools are registered only when `TAVILY_API_KEY` is configured; explicitly grant `evolution.research`, `evolution.propose`, and/or `evolution.read` in `CYPHER_AGENT_CAPABILITIES` to enable discovery, review-only proposals, and journal access. These capabilities never authorize code changes or deployment. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
 
 ## Licensing
 
