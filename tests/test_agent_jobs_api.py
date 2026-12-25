@@ -19,6 +19,7 @@ def client(tmp_path, monkeypatch):
         return x_owner
 
     database_path = str(tmp_path / "jobs-api.sqlite3")
+    app.state.database_path = database_path
     app.include_router(
         create_agent_jobs_router(
             current_user_dependency=current_user,
@@ -85,9 +86,10 @@ def test_running_job_cannot_be_cancelled(client, monkeypatch):
         json={"goal": "task"},
     )
     job_id = created.json()["job_id"]
-    # Claim through the queue's worker interface to transition it to running.
+    # Claim through the worker interface to transition it to running.
     from backend.app.job_queue import EncryptedJobQueue
-    queue = EncryptedJobQueue(str(client.app.routes[0].endpoint.__globals__.get("database_path", ""))) if False else None
+    queue = EncryptedJobQueue(client.app.state.database_path)
+    assert queue.claim_next("worker-a") is not None
     assert client.delete(
         f"/v1/agent/jobs/{job_id}", headers={"X-Owner": "owner-a"}
-    ).status_code == 204
+    ).status_code == 409
