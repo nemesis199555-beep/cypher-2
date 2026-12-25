@@ -72,7 +72,7 @@ class AgentOrchestrator:
                     "depends_on. Every step must call one tool from the available "
                     "catalog. Use only the listed tool names and follow each input_schema. "
                     "arguments must be a JSON object. depends_on must be an array of "
-                    "step_id strings. Do not include markdown, commentary, or code.\\n"
+                    "step_id strings. Do not include markdown, commentary, or code.\n"
                     "AVAILABLE TOOL CATALOG: "
                     + json.dumps(self._runtime.tool_catalog, ensure_ascii=False, sort_keys=True)
                 ),
