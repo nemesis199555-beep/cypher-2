@@ -107,15 +107,42 @@ class TaskPlanner:
                 deps.difference_update(ready)
         return tuple(ordered)
 
-    def execute(self, plan: Plan, executor: StepExecutor) -> PlanOutcome:
+    def execute(
+        self,
+        plan: Plan,
+        executor: StepExecutor,
+        *,
+        resume_from: Mapping[str, StepOutcome] | None = None,
+        checkpoint_callback: Callable[[Mapping[str, StepOutcome]], None] | None = None,
+    ) -> PlanOutcome:
         if not callable(executor):
             raise TypeError("executor must be callable.")
+        if checkpoint_callback is not None and not callable(checkpoint_callback):
+            raise TypeError("checkpoint_callback must be callable.")
         order = self.validate(plan)
         by_id = {step.step_id: step for step in plan.steps}
-        outcomes: dict[str, StepOutcome] = {}
-        results: dict[str, Any] = {}
+        outcomes: dict[str, StepOutcome] = dict(resume_from or {})
+        unknown = set(outcomes) - set(by_id)
+        if unknown:
+            raise PlanValidationError("Checkpoint contains unknown step IDs.")
+        allowed_statuses = {"succeeded", "failed", "blocked"}
+        for step_id, outcome in outcomes.items():
+            if not isinstance(outcome, StepOutcome) or outcome.step_id != step_id or outcome.status not in allowed_statuses:
+                raise PlanValidationError("Checkpoint contains an invalid step outcome.")
+            for dependency in by_id[step_id].depends_on:
+                if dependency not in outcomes:
+                    raise PlanValidationError("Checkpoint is missing a completed dependency.")
+                if outcome.status == "succeeded" and outcomes[dependency].status != "succeeded":
+                    raise PlanValidationError("Checkpoint marks a step succeeded despite a failed dependency.")
+        results: dict[str, Any] = {
+            step_id: outcome.result
+            for step_id, outcome in outcomes.items()
+            if outcome.status == "succeeded"
+        }
 
         for step_id in order:
+            if step_id in outcomes:
+                continue
             step = by_id[step_id]
             blocked_by = [
                 dependency
@@ -130,6 +157,8 @@ class TaskPlanner:
                     error_type="DependencyFailed",
                     timestamp=now,
                 )
+                if checkpoint_callback is not None:
+                    checkpoint_callback(dict(outcomes))
                 continue
 
             dependency_results = {
@@ -146,6 +175,8 @@ class TaskPlanner:
                     error_type=type(exc).__name__,
                     timestamp=now,
                 )
+                if checkpoint_callback is not None:
+                    checkpoint_callback(dict(outcomes))
                 continue
 
             results[step_id] = result
@@ -155,6 +186,8 @@ class TaskPlanner:
                 result=result,
                 timestamp=now,
             )
+            if checkpoint_callback is not None:
+                checkpoint_callback(dict(outcomes))
 
         ordered_outcomes = tuple(outcomes[step_id] for step_id in order)
         status = (
