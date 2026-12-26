@@ -9,6 +9,7 @@ from uuid import uuid4
 from .agent_api import run_agent_goal
 from .job_queue import EncryptedJobQueue
 from .worker import JobWorker
+from .worker_health import WorkerHealthStore
 
 
 def build_worker() -> JobWorker:
@@ -17,11 +18,14 @@ def build_worker() -> JobWorker:
     try:
         lease_seconds = int(os.getenv("CYPHER_WORKER_LEASE_SECONDS", "60"))
         poll_interval = float(os.getenv("CYPHER_WORKER_POLL_INTERVAL", "2"))
+        stale_after = int(os.getenv("CYPHER_WORKER_STALE_AFTER_SECONDS", "45"))
     except ValueError:
         raise RuntimeError("Worker timing settings must be numeric.") from None
 
     queue = EncryptedJobQueue(database_path)
     queue.initialize()
+    health = WorkerHealthStore(database_path, stale_after_seconds=stale_after)
+    health.initialize()
 
     def run_agent_job(job):
         goal = job.payload.get("goal")
@@ -32,27 +36,21 @@ def build_worker() -> JobWorker:
             queue.save_checkpoint(job.job_id, worker_id, snapshot)
 
         return run_agent_goal(
-            job.owner_id,
-            goal,
-            database_path,
-            resume_from=job.checkpoint,
-            checkpoint_callback=persist_checkpoint,
+            job.owner_id, goal, database_path,
+            resume_from=job.checkpoint, checkpoint_callback=persist_checkpoint,
         )
 
     return JobWorker(
-        queue=queue,
-        worker_id=worker_id,
+        queue=queue, worker_id=worker_id,
         handlers={"agent.run": run_agent_job},
-        lease_seconds=lease_seconds,
-        poll_interval=poll_interval,
+        lease_seconds=lease_seconds, poll_interval=poll_interval,
+        health_store=health,
     )
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s %(message)s")
     worker_id = os.getenv("CYPHER_WORKER_ID", "worker-default")
     logging.getLogger(__name__).info(
         "CYPHER background worker starting; worker_id=%s", worker_id
