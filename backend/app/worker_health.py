@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ class WorkerHealthStore:
         return db
 
     def initialize(self) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS worker_health (
                     worker_id TEXT PRIMARY KEY,
@@ -69,7 +70,7 @@ class WorkerHealthStore:
             ))
 
     def snapshot(self) -> dict[str, Any]:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             rows = db.execute("""
                 SELECT worker_id, state, last_seen_at, last_job_id,
                        last_error_type, jobs_succeeded, jobs_failed,
