@@ -207,3 +207,42 @@ def test_huggingface_can_only_be_registered_after_explicit_billing_ack(monkeypat
     assert result.provider == "huggingface"
     assert result.model == "deepseek-ai/DeepSeek-V4.1-Flash-1214"
     assert result.content == "test response"
+
+
+
+def test_sambanova_requires_explicit_free_tier_confirmation():
+    with pytest.raises(ModelProviderConfigError, match="no payment method"):
+        build_model_router_from_env({
+            "CYPHER_MODEL_PROVIDERS": "SAMBANOVA",
+            "SAMBANOVA_API_KEY": "test-key",
+        })
+
+
+def test_sambanova_free_tier_provider_uses_official_endpoint_and_model(monkeypatch):
+    monkeypatch.setenv("SAMBANOVA_API_KEY", "test-sambanova-secret")
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["headers"] = dict(request.header_items())
+        captured["body"] = json.loads(request.data.decode())
+        return FakeResponse(json.dumps({
+            "choices": [{"message": {"content": "SambaNova test response"}}]
+        }).encode())
+
+    monkeypatch.setattr(
+        "backend.app.providers.openai_compatible.urlopen", fake_urlopen
+    )
+    router = build_model_router_from_env({
+        "CYPHER_MODEL_PROVIDERS": "SAMBANOVA",
+        "CYPHER_MODEL_SAMBANOVA_FREE_TIER_CONFIRMED": "true",
+        "SAMBANOVA_API_KEY": "test-sambanova-secret",
+    })
+    result = router.route(ModelRequest(task="general", prompt="hello"))
+
+    assert result.provider == "sambanova"
+    assert result.model == "gpt-oss-120b"
+    assert result.content == "SambaNova test response"
+    assert captured["url"] == "https://api.sambanova.ai/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer test-sambanova-secret"
+    assert captured["body"]["model"] == "gpt-oss-120b"
