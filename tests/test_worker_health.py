@@ -40,3 +40,28 @@ def test_health_store_does_not_expose_job_payload_or_secret(tmp_path):
     rendered = repr(store.snapshot())
     assert "payload" not in rendered
     assert "secret" not in rendered.lower()
+
+
+def test_job_worker_updates_persistent_health_metrics(tmp_path, monkeypatch):
+    import base64
+    from backend.app.job_queue import EncryptedJobQueue
+    from backend.app.worker import JobWorker
+
+    monkeypatch.setenv("CYPHER_MEMORY_KEY", base64.urlsafe_b64encode(b"h" * 32).decode())
+    database = str(tmp_path / "integrated.sqlite3")
+    queue = EncryptedJobQueue(database)
+    queue.initialize()
+    health = WorkerHealthStore(database)
+    health.initialize()
+    queue.enqueue("owner", "sum", {"a": 2, "b": 3})
+    worker = JobWorker(
+        queue=queue, worker_id="integrated-worker",
+        handlers={"sum": lambda job: {"total": job.payload["a"] + job.payload["b"]}},
+        health_store=health,
+    )
+
+    assert worker.run_once() is True
+    snapshot = health.snapshot()
+    assert snapshot["status"] == "healthy"
+    assert snapshot["workers"][0]["jobs_succeeded"] == 1
+    assert snapshot["workers"][0]["last_job_id"] is not None
