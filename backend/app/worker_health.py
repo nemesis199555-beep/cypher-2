@@ -27,7 +27,7 @@ class WorkerHealthStore:
         return db
 
     def initialize(self) -> None:
-        with closing(self._connect()) as db:
+        with closing(self._connect()) as db, db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS worker_health (
                     worker_id TEXT PRIMARY KEY,
@@ -50,7 +50,7 @@ class WorkerHealthStore:
         if state not in allowed:
             raise ValueError("Invalid worker health state.")
         now = time.time()
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute("""
                 INSERT INTO worker_health (
                     worker_id, state, last_seen_at, last_job_id, last_error_type,
