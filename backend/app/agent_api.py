@@ -12,7 +12,7 @@ from .model_provider_config import ModelProviderConfigError, build_model_router_
 from .orchestrator import AgentOrchestrator, PlanGenerationError
 from .planner import StepOutcome, TaskPlanner
 from .providers.openai_compatible import ProviderConfigurationError
-from .research_tool import TavilySearchAdapter
+from .research_tool import FreeResearchAdapter, TavilySearchAdapter
 from .owner_preferences import OwnerPreferenceStore
 from .model_runtime_manager import ModelRuntimeManager
 
@@ -123,9 +123,9 @@ def run_agent_goal(
         input_schema={"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100}},"additionalProperties":False},
     ))
 
-    if os.getenv("TAVILY_API_KEY"):
-        research = TavilySearchAdapter()
-        runtime.register(
+    research = TavilySearchAdapter() if os.getenv("TAVILY_API_KEY") else FreeResearchAdapter()
+    research_topics = ["general", "news", "finance"] if os.getenv("TAVILY_API_KEY") else ["general"]
+    runtime.register(
             ToolSpec(
                 name="web.search",
                 capability="web.search",
@@ -140,7 +140,7 @@ def run_agent_goal(
                         "query": {"type": "string", "minLength": 1, "maxLength": 1500},
                         "topic": {
                             "type": "string",
-                            "enum": ["general", "news", "finance"],
+                            "enum": research_topics,
                         },
                         "max_results": {
                             "type": "integer",
@@ -154,22 +154,21 @@ def run_agent_goal(
             )
         )
 
-    if os.getenv("TAVILY_API_KEY"):
-        evolution_engine = EvolutionEngine(evolution_journal, TavilySearchAdapter())
-        runtime.register(ToolSpec(
-            name="evolution.discover", capability="evolution.research",
+    evolution_engine = EvolutionEngine(evolution_journal, research)
+    runtime.register(ToolSpec(
+        name="evolution.discover", capability="evolution.research",
             handler=lambda args: evolution_engine.discover(owner_id, args["query"], args.get("max_results", 5)),
             description="Discover public AI research and open-source projects; findings are untrusted evidence and this tool never changes code.",
             input_schema={"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":1500},"max_results":{"type":"integer","minimum":1,"maximum":8}},"required":["query"],"additionalProperties":False},
         ))
-        runtime.register(ToolSpec(
-            name="evolution.propose", capability="evolution.propose",
+    runtime.register(ToolSpec(
+        name="evolution.propose", capability="evolution.propose",
             handler=lambda args: evolution_journal.create_proposal(owner_id, args["title"], args["rationale"], args["source_urls"]),
             description="Create a review-only proposal grounded in findings already stored in this owner journal; does not execute or deploy changes.",
             input_schema={"type":"object","properties":{"title":{"type":"string","minLength":1,"maxLength":200},"rationale":{"type":"string","minLength":1,"maxLength":4000},"source_urls":{"type":"array","maxItems":8,"items":{"type":"string"}}},"required":["title","rationale","source_urls"],"additionalProperties":False},
         ))
-        runtime.register(ToolSpec(
-            name="evolution.journal", capability="evolution.read",
+    runtime.register(ToolSpec(
+        name="evolution.journal", capability="evolution.read",
             handler=lambda args: {"findings":evolution_journal.list_findings(owner_id,args.get("limit",20)),"proposals":evolution_journal.list_proposals(owner_id,args.get("limit",20))},
             description="Read this owner's evolution findings and review-only proposals.",
             input_schema={"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100}},"additionalProperties":False},
