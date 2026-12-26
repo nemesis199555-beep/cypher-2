@@ -24,6 +24,7 @@ from .chat_api import create_chat_router
 from .agent_api import create_agent_router
 from .agent_jobs_api import create_agent_jobs_router
 from .memory_api import create_memory_router
+from .worker_health import WorkerHealthStore
 
 settings = load_settings()
 
@@ -32,6 +33,7 @@ settings = load_settings()
 async def lifespan(_app: FastAPI):
     """Initialize persistent API state during the application lifespan."""
     initialize_database()
+    WorkerHealthStore(settings.database_path).initialize()
     yield
 
 
@@ -139,6 +141,12 @@ app.include_router(
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "service": "cypher-api"}
+
+
+@app.get("/health/worker")
+def worker_health() -> dict:
+    """Expose non-sensitive worker liveness and aggregate job counters."""
+    return WorkerHealthStore(settings.database_path).snapshot()
 
 
 @app.post("/v1/auth/register", status_code=status.HTTP_201_CREATED)
