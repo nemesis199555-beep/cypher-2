@@ -114,6 +114,10 @@ For `llama.cpp`, use its loopback server URL (commonly `http://127.0.0.1:9931/v1
 
 `build_model_router_from_env()` registers one or more providers from the `CYPHER_MODEL_PROVIDERS` environment setting. Each provider has its own protocol (`openai-compatible`, native `anthropic`, or native `gemini`), HTTPS base URL, model name, API-key environment-variable name, capability list, and priority. The router falls back to the next eligible provider when one fails. Keep the actual API-key values in deployment secrets; never put them in `.env.example` or source control. A compatible endpoint is not automatically equivalent to a provider's full native API.
 
+### SambaNova Free Tier (optional)
+
+SambaNova documents that its Free Tier applies when no payment method is linked to the account. Its documented free-tier allowance is limited (currently 20 requests/day and 200,000 tokens/day for the listed models); the service labels these models as preview/evaluation capacity, not a production SLA. CYPHER therefore refuses to register this provider unless the owner explicitly sets `CYPHER_MODEL_SAMBANOVA_FREE_TIER_CONFIRMED=true` after verifying that no payment method is linked. The default configuration uses the documented OpenAI-compatible endpoint `https://api.sambanova.ai/v1`, model `gpt-oss-120b`, and secret environment variable `SAMBANOVA_API_KEY`. Never set the confirmation flag if a payment method is linked or account billing status is unknown.
+
 
 ## Local model runtime discovery
 
