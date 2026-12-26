@@ -168,7 +168,24 @@ def test_huggingface_token_does_not_enable_cloud_inference_by_default():
         router.route(ModelRequest(task="general", prompt="hello"))
 
 
-def test_huggingface_requires_explicit_free_policy_opt_in(monkeypatch):
+def test_huggingface_token_and_legacy_enable_flag_never_assume_free_quota():
+    router = build_model_router_from_env({
+        "HF_TOKEN": "test-token",
+        "CYPHER_MODEL_HUGGINGFACE_ENABLED": "true",
+    })
+    with pytest.raises(LookupError):
+        router.route(ModelRequest(task="general", prompt="hello"))
+
+
+def test_huggingface_requires_explicit_billing_acknowledgement():
+    with pytest.raises(ModelProviderConfigError, match="may incur charges"):
+        build_model_router_from_env({
+            "CYPHER_MODEL_PROVIDERS": "HUGGINGFACE",
+            "HF_TOKEN": "test-token",
+        })
+
+
+def test_huggingface_can_only_be_registered_after_explicit_billing_ack(monkeypatch):
     monkeypatch.setenv("HF_TOKEN", "test-token")
 
     def fake_urlopen(request, timeout):
@@ -181,8 +198,9 @@ def test_huggingface_requires_explicit_free_policy_opt_in(monkeypatch):
         "backend.app.providers.openai_compatible.urlopen", fake_urlopen
     )
     router = build_model_router_from_env({
+        "CYPHER_MODEL_PROVIDERS": "HUGGINGFACE",
+        "CYPHER_MODEL_HUGGINGFACE_ALLOW_PAID": "true",
         "HF_TOKEN": "test-token",
-        "CYPHER_MODEL_HUGGINGFACE_ENABLED": "true",
     })
     result = router.route(ModelRequest(task="general", prompt="hello"))
 
