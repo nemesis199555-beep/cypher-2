@@ -62,34 +62,20 @@ def build_model_router_from_env(
                     "verify a no-cost quota or explicitly accept possible billing "
                     "with CYPHER_MODEL_HUGGINGFACE_ALLOW_PAID=true."
                 )
-        if provider_id == "SAMBANOVA":
-            free_tier_confirmed = values.get(
-                "CYPHER_MODEL_SAMBANOVA_FREE_TIER_CONFIRMED", ""
-            ).strip().lower()
-            if free_tier_confirmed not in {"1", "true", "yes", "on"}:
-                raise ModelProviderConfigError(
-                    "SambaNova Free Tier applies only when no payment method is "
-                    "linked to the account. Confirm that condition and set "
-                    "CYPHER_MODEL_SAMBANOVA_FREE_TIER_CONFIRMED=true."
-                )
         is_huggingface_default = provider_id == "HUGGINGFACE" and not values.get(prefix + "BASE_URL", "").strip()
-        is_sambanova_default = provider_id == "SAMBANOVA" and not values.get(prefix + "BASE_URL", "").strip()
         base_url = values.get(
             prefix + "BASE_URL",
             "https://router.huggingface.co/v1" if is_huggingface_default
-            else "https://api.sambanova.ai/v1" if is_sambanova_default
             else "",
         ).strip()
         model_name = values.get(
             prefix + "NAME",
             "deepseek-ai/DeepSeek-V4.1-Flash-1214" if is_huggingface_default
-            else "gpt-oss-120b" if is_sambanova_default
             else "",
         ).strip()
         api_key_env = values.get(
             prefix + "API_KEY_ENV",
             "HF_TOKEN" if is_huggingface_default
-            else "SAMBANOVA_API_KEY" if is_sambanova_default
             else "",
         ).strip()
         raw_capabilities = values.get(
