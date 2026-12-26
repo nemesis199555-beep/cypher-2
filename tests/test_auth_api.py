@@ -185,3 +185,64 @@ def test_login_rate_limit_blocks_repeated_failures(client):
     assert blocked.status_code == 429
     assert int(blocked.headers["Retry-After"]) > 0
 
+
+
+def test_authenticated_agent_job_runs_through_worker_and_persists_result(
+    client, monkeypatch
+):
+    """Exercise auth -> API enqueue -> real worker dispatch -> persisted result."""
+    from backend.app import worker_main
+
+    registered = client.post(
+        "/v1/auth/register",
+        json={"email": "worker-e2e@example.com", "password": "a-strong-password-123"},
+    )
+    assert registered.status_code == 201
+    token = registered.json()["access_token"]
+    owner_id = registered.json()["user_id"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = client.post(
+        "/v1/agent/jobs",
+        headers=headers,
+        json={"goal": "produce a deterministic integration result"},
+    )
+    assert created.status_code == 202
+    job_id = created.json()["job_id"]
+    assert created.json()["status"] == "queued"
+
+    # Use the same isolated test database as the API; no production DB or model call.
+    database_path = main.settings.database_path
+    monkeypatch.setenv("DATABASE_PATH", database_path)
+    monkeypatch.setenv("CYPHER_WORKER_ID", "api-worker-e2e")
+    captured = {}
+
+    def fake_agent(owner, goal, path, **kwargs):
+        captured.update(owner_id=owner, goal=goal, database_path=path)
+        assert kwargs["resume_from"] is None
+        return {
+            "status": "succeeded",
+            "final_response": "Integration job completed.",
+            "evaluation": {"status": "success", "score": 1.0},
+        }
+
+    monkeypatch.setattr(worker_main, "run_agent_goal", fake_agent)
+    worker = worker_main.build_worker()
+    assert worker.run_once() is True
+
+    completed = client.get(f"/v1/agent/jobs/{job_id}", headers=headers)
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "succeeded"
+    assert completed.json()["result"]["final_response"] == "Integration job completed."
+    assert captured == {
+        "owner_id": owner_id,
+        "goal": "produce a deterministic integration result",
+        "database_path": database_path,
+    }
+
+    health = client.get("/health/worker")
+    assert health.status_code == 200
+    worker_rows = health.json()["workers"]
+    worker_row = next(row for row in worker_rows if row["worker_id"] == "api-worker-e2e")
+    assert worker_row["jobs_succeeded"] == 1
+    assert worker_row["last_job_id"] == job_id
