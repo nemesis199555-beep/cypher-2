@@ -94,6 +94,8 @@ class OpenAICompatibleAdapter:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
+            # Avoid urllib's generic Python-urllib default identifier; send a stable app UA.
+            "User-Agent": "CYPHER/1.0 (OpenAI-compatible client)",
         }
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
