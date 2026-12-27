@@ -20,8 +20,8 @@ class ProviderConfigurationError(RuntimeError):
 class ProviderHTTPError(RuntimeError):
     """An HTTP failure with a safe, non-sensitive status diagnostic."""
 
-    def __init__(self, status_code: int) -> None:
-        self.safe_error_code = f"HTTP_{status_code}"
+    def __init__(self, status_code: int, *, safe_code: str | None = None) -> None:
+        self.safe_error_code = safe_code or f"HTTP_{status_code}"
         super().__init__(f"Provider returned HTTP {status_code}.")
 
 
@@ -108,8 +108,28 @@ class OpenAICompatibleAdapter:
             with urlopen(http_request, timeout=self._timeout_seconds) as response:
                 raw = response.read(self._max_response_bytes + 1)
         except HTTPError as exc:
-            # Do not include provider response bodies; they can echo sensitive data.
-            raise ProviderHTTPError(exc.code) from None
+            # Read only a small, structured error code. Never expose provider
+            # messages or response bodies, which may contain sensitive details.
+            safe_code = None
+            try:
+                error_body = exc.read(16_384)
+                error_data = json.loads(error_body.decode("utf-8"))
+                error_object = error_data.get("error", {})
+                candidate = error_object.get("code") if isinstance(error_object, dict) else None
+                allowed_codes = {
+                    "model_permission_blocked_org",
+                    "model_permission_blocked_project",
+                    "model_terms_required",
+                    "model_not_found",
+                    "model_decommissioned",
+                    "invalid_api_key",
+                    "organization_not_found",
+                }
+                if isinstance(candidate, str) and candidate in allowed_codes:
+                    safe_code = candidate
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError, AttributeError, TypeError):
+                pass
+            raise ProviderHTTPError(exc.code, safe_code=safe_code) from None
         except (URLError, TimeoutError, OSError):
             raise RuntimeError("NETWORK_ERROR") from None
 
