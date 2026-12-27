@@ -5,6 +5,7 @@ assume access to any specific hosted model or silently call external services.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import re
 from typing import Any, Callable, Mapping
 
 
@@ -123,11 +124,16 @@ class ModelRouter:
             except Exception as exc:
                 # Exception messages can contain prompts, credentials, or provider
                 # payloads. Keep only the exception class in the audit trail.
+                # Expose only a constrained diagnostic code, never exception text,
+                # response bodies, prompts, or credentials.
+                safe_code = getattr(exc, "safe_error_code", None)
+                if not isinstance(safe_code, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,40}", safe_code):
+                    safe_code = type(exc).__name__
                 attempt = RouteAttempt(
                     provider=spec.provider,
                     model=spec.model,
                     status="failed",
-                    error=type(exc).__name__,
+                    error=safe_code,
                     timestamp=datetime.now(timezone.utc).isoformat(),
                 )
                 attempts.append(attempt)
