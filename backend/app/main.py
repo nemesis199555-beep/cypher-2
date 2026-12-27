@@ -54,7 +54,6 @@ if _allowed_origins:
     )
 
 
-
 def connect_db() -> sqlite3.Connection:
     if settings.database_path != ":memory:":
         Path(settings.database_path).expanduser().resolve().parent.mkdir(
@@ -147,6 +146,18 @@ def health() -> dict:
 def worker_health() -> dict:
     """Expose non-sensitive worker liveness and aggregate job counters."""
     return WorkerHealthStore(settings.database_path).snapshot()
+
+
+@app.get("/health/ready")
+def readiness() -> dict:
+    """Return ready only when both the API and its background worker are alive."""
+    snapshot = WorkerHealthStore(settings.database_path).snapshot()
+    if snapshot.get("status") != "healthy":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"status": "not_ready", "worker": snapshot},
+        )
+    return {"status": "ready", "service": "cypher-api", "worker": snapshot}
 
 
 @app.post("/v1/auth/register", status_code=status.HTTP_201_CREATED)
