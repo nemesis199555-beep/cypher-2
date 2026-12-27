@@ -94,10 +94,12 @@ def create_chat_router(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="No configured model supports this task.",
             ) from None
-        except RuntimeError:
+        except RuntimeError as exc:
+            # ModelRouter formats this from provider/model identifiers and
+            # constrained diagnostic codes only; exception payloads stay private.
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="All configured model providers failed.",
+                detail=str(exc),
             ) from None
 
         conversation_id = request.conversation_id
