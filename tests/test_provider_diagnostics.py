@@ -12,6 +12,7 @@ def test_http_error_exposes_only_status_code(monkeypatch):
 
     def reject_request(_request, timeout):
         assert timeout == 30.0
+        assert _request.get_header("User-agent") == "CYPHER/1.0 (OpenAI-compatible client)"
         raise HTTPError(
             "https://provider.invalid/chat/completions",
             401,
