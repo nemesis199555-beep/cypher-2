@@ -35,6 +35,7 @@ def test_http_error_exposes_only_status_code(monkeypatch):
 
 
 def test_http_error_preserves_allowlisted_provider_code_without_message(monkeypatch):
+    monkeypatch.setenv("TEST_PROVIDER_API_KEY", "test-only-key")
     def reject_request(_request, timeout):
         raise HTTPError(
             "https://api.groq.com/openai/v1/chat/completions",
@@ -50,7 +51,7 @@ def test_http_error_preserves_allowlisted_provider_code_without_message(monkeypa
     adapter = openai_compatible.OpenAICompatibleAdapter(
         base_url="https://api.groq.com/openai/v1",
         model="openai/gpt-oss-120b",
-        api_key_env=None,
+        api_key_env="TEST_PROVIDER_API_KEY",
     )
 
     with pytest.raises(openai_compatible.ProviderHTTPError) as error:
@@ -61,6 +62,7 @@ def test_http_error_preserves_allowlisted_provider_code_without_message(monkeypa
 
 
 def test_http_error_rejects_unrecognized_provider_code(monkeypatch):
+    monkeypatch.setenv("TEST_PROVIDER_API_KEY", "test-only-key")
     def reject_request(_request, timeout):
         raise HTTPError(
             "https://provider.invalid/chat/completions",
@@ -76,7 +78,7 @@ def test_http_error_rejects_unrecognized_provider_code(monkeypatch):
     adapter = openai_compatible.OpenAICompatibleAdapter(
         base_url="https://provider.invalid/v1",
         model="example-model",
-        api_key_env=None,
+        api_key_env="TEST_PROVIDER_API_KEY",
     )
 
     with pytest.raises(openai_compatible.ProviderHTTPError) as error:
