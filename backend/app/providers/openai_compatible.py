@@ -22,7 +22,7 @@ class ProviderHTTPError(RuntimeError):
 
     def __init__(self, status_code: int) -> None:
         self.safe_error_code = f"HTTP_{status_code}"
-        super().__init__(self.safe_error_code)
+        super().__init__(f"Provider returned HTTP {status_code}.")
 
 
 class OpenAICompatibleAdapter:
