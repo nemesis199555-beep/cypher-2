@@ -104,3 +104,35 @@ def test_model_router_rejects_malformed_or_oversized_history():
                 history=tuple({"role": "user", "content": "x"} for _ in range(41)),
             )
         )
+
+
+def test_provider_safe_diagnostic_code_is_preserved_without_exception_text():
+    router = ModelRouter()
+
+    class SafeProviderError(RuntimeError):
+        safe_error_code = "HTTP_401"
+
+    def unauthorized(_request):
+        raise SafeProviderError("secret response body and API key must stay hidden")
+
+    router.register(ModelSpec("groq", "test-model", frozenset({"general"}), unauthorized))
+    with pytest.raises(RuntimeError, match="groq/test-model: HTTP_401") as error:
+        router.route(ModelRequest(task="general", prompt="Hello"))
+
+    assert router.audit_log[0].error == "HTTP_401"
+    assert "secret response body" not in str(error.value)
+    assert "API key" not in str(error.value)
+
+
+def test_provider_safe_diagnostic_code_rejects_untrusted_text():
+    router = ModelRouter()
+
+    class UnsafeProviderError(RuntimeError):
+        safe_error_code = "HTTP_401: secret-key"
+
+    def unauthorized(_request):
+        raise UnsafeProviderError("private response body")
+
+    router.register(ModelSpec("groq", "test-model", frozenset({"general"}), unauthorized))
+    with pytest.raises(RuntimeError, match="groq/test-model: UnsafeProviderError"):
+        router.route(ModelRequest(task="general", prompt="Hello"))

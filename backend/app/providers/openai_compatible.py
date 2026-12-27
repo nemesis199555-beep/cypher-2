@@ -17,6 +17,14 @@ class ProviderConfigurationError(RuntimeError):
     """The provider adapter is missing valid deployment configuration."""
 
 
+class ProviderHTTPError(RuntimeError):
+    """An HTTP failure with a safe, non-sensitive status diagnostic."""
+
+    def __init__(self, status_code: int) -> None:
+        self.safe_error_code = f"HTTP_{status_code}"
+        super().__init__(f"Provider returned HTTP {status_code}.")
+
+
 class OpenAICompatibleAdapter:
     def __init__(
         self,
@@ -101,19 +109,19 @@ class OpenAICompatibleAdapter:
                 raw = response.read(self._max_response_bytes + 1)
         except HTTPError as exc:
             # Do not include provider response bodies; they can echo sensitive data.
-            raise RuntimeError(f"Provider returned HTTP {exc.code}.") from None
+            raise ProviderHTTPError(exc.code) from None
         except (URLError, TimeoutError, OSError):
-            raise RuntimeError("Provider connection failed or timed out.") from None
+            raise RuntimeError("NETWORK_ERROR") from None
 
         if len(raw) > self._max_response_bytes:
-            raise RuntimeError("Provider response exceeded the configured size limit.")
+            raise RuntimeError("RESPONSE_TOO_LARGE")
 
         try:
             data = json.loads(raw.decode("utf-8"))
             content = data["choices"][0]["message"]["content"]
         except (UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError, TypeError):
-            raise RuntimeError("Provider returned an invalid chat-completion response.") from None
+            raise RuntimeError("INVALID_RESPONSE") from None
 
         if not isinstance(content, str) or not content.strip():
-            raise RuntimeError("Provider returned an empty response.")
+            raise RuntimeError("EMPTY_RESPONSE")
         return content
