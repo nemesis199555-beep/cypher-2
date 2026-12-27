@@ -1,4 +1,6 @@
 """Readiness endpoint tests: API readiness must include background worker liveness."""
+from dataclasses import replace
+
 from fastapi.testclient import TestClient
 
 from backend.app import main
@@ -18,7 +20,10 @@ class FakeWorkerHealthStore:
 
 
 def test_readiness_returns_200_when_worker_is_online(monkeypatch, tmp_path):
-    monkeypatch.setattr(main.settings, "database_path", str(tmp_path / "ready.sqlite3"))
+    monkeypatch.setattr(
+        main, "settings",
+        replace(main.settings, database_path=str(tmp_path / "ready.sqlite3")),
+    )
     monkeypatch.setattr(main, "WorkerHealthStore", FakeWorkerHealthStore)
     FakeWorkerHealthStore.snapshot_value = {
         "status": "healthy",
@@ -34,7 +39,10 @@ def test_readiness_returns_200_when_worker_is_online(monkeypatch, tmp_path):
 
 
 def test_readiness_returns_503_when_worker_is_offline(monkeypatch, tmp_path):
-    monkeypatch.setattr(main.settings, "database_path", str(tmp_path / "not-ready.sqlite3"))
+    monkeypatch.setattr(
+        main, "settings",
+        replace(main.settings, database_path=str(tmp_path / "not-ready.sqlite3")),
+    )
     monkeypatch.setattr(main, "WorkerHealthStore", FakeWorkerHealthStore)
     FakeWorkerHealthStore.snapshot_value = {"status": "offline", "workers": []}
 
