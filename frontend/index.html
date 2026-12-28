@@ -7,7 +7,7 @@
   <meta name="description" content="CYPHER — دستیار هوش مصنوعی شخصی">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=9">
+  <link rel="stylesheet" href="/app.css?v=10">
   <title>CYPHER | سایفر</title>
 </head>
 <body>
@@ -117,6 +117,23 @@
 
           <section id="memory-view" class="view panel hidden">
             <div class="view-heading"><div><p class="eyebrow">PERSISTENT MEMORY</p><h2>حافظه سایفر</h2></div></div>
+            <section class="learning-section">
+              <h3>ترجیحات شخصی پاسخ</h3>
+              <p class="section-intro">این تنظیمات فقط برای حساب تو ذخیره می‌شوند و در پاسخ‌های بعدی، در صورت مرتبط بودن، اعمال خواهند شد.</p>
+              <p class="section-intro">یادداشت‌های بازخورد در پایگاه داده رمزگذاری می‌شوند. برای شخصی‌سازی پاسخ‌های بعدی، ترجیحات و بازخوردهای ثبت‌شده به مدل فعال فرستاده می‌شوند؛ متن کامل گفتگوهای قدیمی به‌عنوان حافظه دوباره ارسال نمی‌شود.</p>
+              <form id="preferences-form" class="stack-form compact-form">
+                <label for="preference-language">زبان ترجیحی</label>
+                <input id="preference-language" type="text" maxlength="2000" placeholder="مثلاً فارسی">
+                <label for="preference-style">سبک پاسخ</label>
+                <textarea id="preference-style" rows="2" maxlength="2000" placeholder="مثلاً دقیق، مستقیم و مرحله‌ای"></textarea>
+                <label for="preference-content">ترجیحات محتوایی (هر مورد در یک خط)</label>
+                <textarea id="preference-content" rows="2" maxlength="2000" placeholder="موضوعات و قالب‌های مورد علاقه"></textarea>
+                <label for="preference-goals">هدف‌های یادگیری (هر مورد در یک خط)</label>
+                <textarea id="preference-goals" rows="2" maxlength="2000" placeholder="مهارت‌هایی که می‌خواهی تقویت شوند"></textarea>
+                <button class="primary-button" type="submit">ذخیره ترجیحات</button>
+                <p id="preferences-message" class="message" role="status"></p>
+              </form>
+            </section>
             <form id="memory-search-form" class="inline-form">
               <input id="memory-query" type="search" maxlength="200" placeholder="جست‌وجو در حافظه...">
               <button class="secondary-button" type="submit">جست‌وجو</button>
@@ -162,6 +179,6 @@
     <footer><span>CYPHER</span><span>نسخه اولیه وب‌اپ · اتصال اینترنت لازم است</span></footer>
   </div>
   <script src="/config.js"></script>
-  <script src="/app.js?v=9" defer></script>
+  <script src="/app.js?v=10" defer></script>
 </body>
 </html>

@@ -2,6 +2,7 @@
   "use strict";
   let API_BASE = (localStorage.getItem("cypher_api_base_url") || window.CYPHER_API_BASE_URL || "").replace(/\/$/, "");
   const $ = (id) => document.getElementById(id);
+  let preferenceRevision = 0;
   const state = { token: sessionStorage.getItem("cypher_token") || "", email: "", conversationId: sessionStorage.getItem("cypher_conversation_id") || null };
 
   async function api(path, options = {}) {
@@ -115,7 +116,7 @@
     button.addEventListener("click", () => {
       document.querySelectorAll(".nav-button").forEach((item) => item.classList.toggle("active", item === button));
       document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== button.dataset.view));
-      if (button.dataset.view === "memory-view") loadMemories();
+      if (button.dataset.view === "memory-view") { loadMemories(); loadPreferences(); }
       if (button.dataset.view === "learning-view") loadLearning();
       if (button.dataset.view === "jobs-view") {
         loadJobs();
@@ -238,6 +239,48 @@
 
   $("refresh-learning").addEventListener("click", loadLearning);
 
+  async function loadPreferences() {
+    setMessage("preferences-message", "در حال بارگذاری ترجیحات...");
+    try {
+      const data = await api("/v1/chat/preferences");
+      preferenceRevision = data.revision || 0;
+      const prefs = data.preferences || {};
+      $("preference-language").value = prefs.preferred_language || "";
+      $("preference-style").value = prefs.response_style || "";
+      $("preference-content").value = (prefs.content_preferences || []).join("\n");
+      $("preference-goals").value = (prefs.learning_goals || []).join("\n");
+      setMessage("preferences-message", "ترجیحات بارگذاری شد.");
+    } catch (error) {
+      setMessage("preferences-message", error.message, true);
+    }
+  }
+
+  $("preferences-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const lines = (value) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    const preferences = {
+      preferred_language: $("preference-language").value.trim(),
+      response_style: $("preference-style").value.trim(),
+      content_preferences: lines($("preference-content").value),
+      learning_goals: lines($("preference-goals").value)
+    };
+    setMessage("preferences-message", "در حال ذخیره...");
+    const submit = $("preferences-form").querySelector("button[type=submit]");
+    submit.disabled = true;
+    try {
+      const saved = await api("/v1/chat/preferences", {
+        method: "PUT",
+        body: JSON.stringify({ preferences, expected_revision: preferenceRevision })
+      });
+      preferenceRevision = saved.revision;
+      setMessage("preferences-message", "ترجیحات ذخیره شد و در پاسخ‌های بعدی اعمال می‌شود.");
+    } catch (error) {
+      setMessage("preferences-message", error.message, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
   function showEmptyChat() {
     const history = $("chat-history");
     history.replaceChildren();
@@ -259,7 +302,7 @@
     try {
       const conversation = await api("/v1/chat/" + encodeURIComponent(state.conversationId));
       $("chat-history").replaceChildren();
-      conversation.messages.forEach((message) => addBubble(message.role, message.content));
+      conversation.messages.forEach((message) => addBubble(message.role, message.content, "", message.role === "assistant" ? { conversation_id: state.conversationId, response_hash: message.response_hash } : null));
     } catch (error) {
       if (error.message.includes("Conversation not found")) {
         state.conversationId = null;
@@ -278,7 +321,7 @@
     setMessage("chat-message", "گفتگوی جدید آماده است.");
   });
 
-  function addBubble(role, content, meta = "") {
+  function addBubble(role, content, meta = "", feedbackInfo = null) {
     const history = $("chat-history");
     const empty = history.querySelector(".empty-state");
     if (empty) empty.remove();
@@ -315,6 +358,54 @@
         }
       });
       actions.append(copy);
+      if (feedbackInfo && feedbackInfo.response_hash) {
+        const feedback = document.createElement("div");
+        feedback.className = "chat-feedback";
+        const prompt = document.createElement("small");
+        prompt.textContent = "این پاسخ چقدر مفید بود؟";
+        const up = document.createElement("button");
+        up.type = "button";
+        up.className = "feedback-vote";
+        up.textContent = "👍";
+        up.setAttribute("aria-label", "پاسخ مفید بود");
+        const down = document.createElement("button");
+        down.type = "button";
+        down.className = "feedback-vote";
+        down.textContent = "👎";
+        down.setAttribute("aria-label", "پاسخ مفید نبود");
+        const form = document.createElement("form");
+        form.className = "feedback-form hidden";
+        const category = document.createElement("select");
+        category.setAttribute("aria-label", "دلیل بازخورد");
+        [["","دلیل (اختیاری)"],["accuracy","دقت"],["clarity","وضوح"],["detail","میزان جزئیات"],["tone","لحن"],["relevance","ارتباط با درخواست"],["other","سایر"]].forEach(([value,label]) => {
+          const option = document.createElement("option"); option.value = value; option.textContent = label; category.append(option);
+        });
+        const note = document.createElement("textarea");
+        note.rows = 2; note.maxLength = 1000; note.placeholder = "توضیح کوتاه (اختیاری)";
+        const send = document.createElement("button");
+        send.type = "submit"; send.className = "secondary-button"; send.textContent = "ثبت بازخورد";
+        form.append(category, note, send);
+        const status = document.createElement("small");
+        status.className = "feedback-status";
+        const choose = (rating) => {
+          up.disabled = true; down.disabled = true; form.dataset.rating = rating; form.classList.remove("hidden"); note.focus();
+        };
+        up.addEventListener("click", () => choose("up"));
+        down.addEventListener("click", () => choose("down"));
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault(); send.disabled = true; status.textContent = "در حال ثبت...";
+          try {
+            await api("/v1/chat/feedback", { method: "POST", body: JSON.stringify({
+              conversation_id: feedbackInfo.conversation_id, response_hash: feedbackInfo.response_hash,
+              rating: form.dataset.rating, category: category.value || null, note: note.value.trim()
+            })});
+            form.remove(); up.remove(); down.remove(); prompt.textContent = "بازخورد ثبت شد؛ در پاسخ‌های بعدی لحاظ می‌شود.";
+            status.textContent = "";
+          } catch (error) { status.textContent = error.message; send.disabled = false; }
+        });
+        feedback.append(prompt, up, down, form, status);
+        actions.append(feedback);
+      }
       bubble.append(actions);
     }
     history.appendChild(bubble);
@@ -337,7 +428,7 @@
       });
       state.conversationId = result.conversation_id;
       sessionStorage.setItem("cypher_conversation_id", state.conversationId);
-      addBubble("assistant", result.content, result.provider + " · " + result.model);
+      addBubble("assistant", result.content, result.provider + " · " + result.model, { conversation_id: result.conversation_id, response_hash: result.response_hash });
       setMessage("chat-message", "");
     } catch (error) {
       addBubble("assistant", error.message, "خطا");
