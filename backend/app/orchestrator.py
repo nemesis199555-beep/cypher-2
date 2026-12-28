@@ -110,7 +110,7 @@ class AgentOrchestrator:
                         "Do not invent tool names or claim tools are available. "
                         f"GOAL:\n{goal}" + preference_context
                     ),
-                    parameters={"temperature": 0},
+                    parameters={"temperature": 0.6},
                 )
             )
             plan = self._parse_plan(response.content, goal)
