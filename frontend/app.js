@@ -116,12 +116,127 @@
       document.querySelectorAll(".nav-button").forEach((item) => item.classList.toggle("active", item === button));
       document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== button.dataset.view));
       if (button.dataset.view === "memory-view") loadMemories();
+      if (button.dataset.view === "learning-view") loadLearning();
       if (button.dataset.view === "jobs-view") {
         loadJobs();
         loadRecurringJobs();
       }
     });
   });
+
+  const learningWarningLabels = {
+    step_failed: "گام ناموفق",
+    step_blocked: "گام مسدودشده",
+    empty_research: "پژوهش بدون منبع",
+    empty_text: "خروجی متنی خالی",
+  };
+
+  function learningCard(label, value, detail = "") {
+    const card = document.createElement("article");
+    card.className = "learning-stat";
+    const title = document.createElement("small");
+    title.textContent = label;
+    const metric = document.createElement("strong");
+    metric.textContent = value;
+    card.append(title, metric);
+    if (detail) {
+      const note = document.createElement("small");
+      note.textContent = detail;
+      card.append(note);
+    }
+    return card;
+  }
+
+  async function loadLearning() {
+    const message = $("learning-message");
+    const stats = $("learning-stats");
+    const history = $("learning-history");
+    const warnings = $("learning-warnings");
+    const actions = $("learning-actions");
+    [stats, history, warnings, actions].forEach((node) => node.replaceChildren());
+    message.textContent = "در حال بارگذاری معیارهای یادگیری...";
+    try {
+      const data = await api("/v1/learning/summary?limit=30");
+      const summary = data.summary || {};
+      const counts = summary.status_counts || {};
+      stats.append(
+        learningCard("کل اجراهای ثبت‌شده", String(summary.total_runs ?? 0)),
+        learningCard("میانگین امتیاز", summary.average_score == null ? "—" : summary.average_score + "/100"),
+        learningCard("میانگین ۵ اجرای اخیر", summary.recent_average_score == null ? "—" : summary.recent_average_score + "/100"),
+        learningCard("موفق / ناقص / ناموفق", [counts.passed || 0, counts.partial || 0, counts.failed || 0].join(" / "))
+      );
+
+      const runs = Array.isArray(data.history) ? data.history : [];
+      if (!runs.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "هنوز اجرای مأموریتی برای تحلیل ثبت نشده است. پس از اجرای مأموریت‌ها، روند اینجا نمایش داده می‌شود.";
+        history.append(empty);
+      } else {
+        runs.forEach((run) => {
+          const card = document.createElement("article");
+          card.className = "item-card learning-run";
+          const heading = document.createElement("strong");
+          const statusLabels = { passed: "موفق", partial: "ناقص", failed: "ناموفق" };
+          heading.textContent = (statusLabels[run.status] || run.status) + " · امتیاز " + run.score + "/100";
+          const meta = document.createElement("small");
+          meta.textContent = new Date(run.created_at).toLocaleString("fa-IR") +
+            " · گام موفق: " + run.completed_steps +
+            " · ناموفق: " + run.failed_steps +
+            " · مسدود: " + run.blocked_steps;
+          const track = document.createElement("div");
+          track.className = "learning-progress-track";
+          const bar = document.createElement("span");
+          bar.className = "learning-progress-bar";
+          bar.style.width = Math.max(0, Math.min(100, Number(run.score) || 0)) + "%";
+          track.append(bar);
+          card.append(heading, meta, track);
+          history.append(card);
+        });
+      }
+
+      const warningItems = Array.isArray(summary.recurring_warnings) ? summary.recurring_warnings : [];
+      if (!warningItems.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "هشدار پرتکراری ثبت نشده است.";
+        warnings.append(empty);
+      } else {
+        warningItems.forEach((item) => {
+          const card = document.createElement("article");
+          card.className = "item-card";
+          const title = document.createElement("strong");
+          title.textContent = learningWarningLabels[item.code] || "هشدار ثبت‌شده";
+          const meta = document.createElement("small");
+          meta.textContent = "تکرار در " + item.count + " اجرا";
+          card.append(title, meta);
+          warnings.append(card);
+        });
+      }
+
+      const recommendations = Array.isArray(summary.recommended_actions) ? summary.recommended_actions : [];
+      if (!recommendations.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "با داده‌های فعلی پیشنهاد اصلاحی مشخصی وجود ندارد.";
+        actions.append(empty);
+      } else {
+        recommendations.forEach((recommendation) => {
+          const card = document.createElement("article");
+          card.className = "item-card";
+          card.textContent = recommendation;
+          actions.append(card);
+        });
+      }
+      message.textContent = runs.length
+        ? "گزارش بر اساس " + runs.length + " اجرای اخیر بارگذاری شد."
+        : "هنوز داده‌ای برای سنجش روند وجود ندارد.";
+    } catch (error) {
+      message.textContent = error.message || "بارگذاری گزارش یادگیری ناموفق بود.";
+    }
+  }
+
+  $("refresh-learning").addEventListener("click", loadLearning);
 
   function showEmptyChat() {
     const history = $("chat-history");
