@@ -259,7 +259,7 @@
     try {
       const conversation = await api("/v1/chat/" + encodeURIComponent(state.conversationId));
       $("chat-history").replaceChildren();
-      conversation.messages.forEach((message) => addBubble(message.role, message.content));
+      conversation.messages.forEach((message) => addBubble(message.role, message.content, "", message.role === "assistant" ? { conversation_id: state.conversationId, response_hash: message.response_hash } : null));
     } catch (error) {
       if (error.message.includes("Conversation not found")) {
         state.conversationId = null;
@@ -278,7 +278,7 @@
     setMessage("chat-message", "گفتگوی جدید آماده است.");
   });
 
-  function addBubble(role, content, meta = "") {
+  function addBubble(role, content, meta = "", feedbackInfo = null) {
     const history = $("chat-history");
     const empty = history.querySelector(".empty-state");
     if (empty) empty.remove();
@@ -315,6 +315,54 @@
         }
       });
       actions.append(copy);
+      if (feedbackInfo && feedbackInfo.response_hash) {
+        const feedback = document.createElement("div");
+        feedback.className = "chat-feedback";
+        const prompt = document.createElement("small");
+        prompt.textContent = "این پاسخ چقدر مفید بود؟";
+        const up = document.createElement("button");
+        up.type = "button";
+        up.className = "feedback-vote";
+        up.textContent = "👍";
+        up.setAttribute("aria-label", "پاسخ مفید بود");
+        const down = document.createElement("button");
+        down.type = "button";
+        down.className = "feedback-vote";
+        down.textContent = "👎";
+        down.setAttribute("aria-label", "پاسخ مفید نبود");
+        const form = document.createElement("form");
+        form.className = "feedback-form hidden";
+        const category = document.createElement("select");
+        category.setAttribute("aria-label", "دلیل بازخورد");
+        [["","دلیل (اختیاری)"],["accuracy","دقت"],["clarity","وضوح"],["detail","میزان جزئیات"],["tone","لحن"],["relevance","ارتباط با درخواست"],["other","سایر"]].forEach(([value,label]) => {
+          const option = document.createElement("option"); option.value = value; option.textContent = label; category.append(option);
+        });
+        const note = document.createElement("textarea");
+        note.rows = 2; note.maxLength = 1000; note.placeholder = "توضیح کوتاه (اختیاری)";
+        const send = document.createElement("button");
+        send.type = "submit"; send.className = "secondary-button"; send.textContent = "ثبت بازخورد";
+        form.append(category, note, send);
+        const status = document.createElement("small");
+        status.className = "feedback-status";
+        const choose = (rating) => {
+          up.disabled = true; down.disabled = true; form.dataset.rating = rating; form.classList.remove("hidden"); note.focus();
+        };
+        up.addEventListener("click", () => choose("up"));
+        down.addEventListener("click", () => choose("down"));
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault(); send.disabled = true; status.textContent = "در حال ثبت...";
+          try {
+            await api("/v1/chat/feedback", { method: "POST", body: JSON.stringify({
+              conversation_id: feedbackInfo.conversation_id, response_hash: feedbackInfo.response_hash,
+              rating: form.dataset.rating, category: category.value || null, note: note.value.trim()
+            })});
+            form.remove(); up.remove(); down.remove(); prompt.textContent = "بازخورد ثبت شد؛ در پاسخ‌های بعدی لحاظ می‌شود.";
+            status.textContent = "";
+          } catch (error) { status.textContent = error.message; send.disabled = false; }
+        });
+        feedback.append(prompt, up, down, form, status);
+        actions.append(feedback);
+      }
       bubble.append(actions);
     }
     history.appendChild(bubble);
@@ -337,7 +385,7 @@
       });
       state.conversationId = result.conversation_id;
       sessionStorage.setItem("cypher_conversation_id", state.conversationId);
-      addBubble("assistant", result.content, result.provider + " · " + result.model);
+      addBubble("assistant", result.content, result.provider + " · " + result.model, { conversation_id: result.conversation_id, response_hash: result.response_hash });
       setMessage("chat-message", "");
     } catch (error) {
       addBubble("assistant", error.message, "خطا");
