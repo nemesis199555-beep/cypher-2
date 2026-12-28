@@ -78,5 +78,5 @@ footer{height:52px;display:flex;align-items:center;justify-content:space-between
 .server-row{display:grid;grid-template-columns:1fr auto;gap:8px}.server-row button{white-space:nowrap}
 
 .chat-actions{display:flex;justify-content:flex-start;margin-top:8px}
-.chat-copy-button{display:inline-flex;align-items:center;gap:6px;border:1px solid #4b6175;border-radius:9px;padding:7px 12px;background:#26394a;color:#f1f5f9;font:inherit;font-size:12px;font-weight:600;cursor:pointer;min-height:34px}
+.chat-copy-button{display:inline-flex!important;visibility:visible!important;align-items:center;justify-content:center;width:36px;height:36px;min-width:36px;min-height:36px;border:1px solid #60758a;border-radius:9px;padding:0;background:#26394a;color:#fff;font-family:Arial,sans-serif;font-size:21px;font-weight:700;line-height:1;cursor:pointer;opacity:1}
 .chat-copy-button:disabled{opacity:.6;cursor:wait}
