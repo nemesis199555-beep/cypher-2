@@ -132,6 +132,31 @@ class EvolutionJournal:
                 "recommended_actions": actions,
                 "last_run_at": rows[0]["created_at"]}
 
+    def learning_history(self, owner_id: str, limit: int = 30) -> list[dict]:
+        """Return recent minimal metrics for the authenticated owner's progress view."""
+        self._validate_owner(owner_id)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be 1 to 100.")
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT run_id, status, score, completed_steps, failed_steps, blocked_steps, warning_codes, created_at "
+                "FROM learning_evaluations WHERE owner_id=? ORDER BY created_at DESC LIMIT ?",
+                (owner_id, limit),
+            ).fetchall()
+        return [
+            {
+                "run_id": row["run_id"],
+                "status": row["status"],
+                "score": row["score"],
+                "completed_steps": row["completed_steps"],
+                "failed_steps": row["failed_steps"],
+                "blocked_steps": row["blocked_steps"],
+                "warning_codes": json.loads(row["warning_codes"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.database_path, timeout=10); db.row_factory = sqlite3.Row; return db
     @staticmethod

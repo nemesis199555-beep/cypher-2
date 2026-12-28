@@ -80,3 +80,15 @@ footer{height:52px;display:flex;align-items:center;justify-content:space-between
 .chat-actions{display:flex;justify-content:flex-start;margin-top:8px}
 .chat-copy-button{display:inline-flex!important;visibility:visible!important;align-items:center;justify-content:center;width:36px;height:36px;min-width:36px;min-height:36px;border:1px solid #60758a;border-radius:9px;padding:0;background:#26394a;color:#fff;font-family:Arial,sans-serif;font-size:21px;font-weight:700;line-height:1;cursor:pointer;opacity:1}
 .chat-copy-button:disabled{opacity:.6;cursor:wait}
+
+.learning-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}
+.learning-stat{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:13px;background:#101722}
+.learning-stat small,.learning-run small{color:var(--muted);font-size:11px;line-height:1.7}
+.learning-stat strong{font-size:22px;overflow-wrap:anywhere}
+.learning-section{margin-top:22px}
+.learning-section h3{font-size:14px;margin:0 0 10px}
+.learning-run{display:flex;flex-direction:column;gap:8px}
+.learning-progress-track{height:7px;overflow:hidden;border-radius:99px;background:#263246}
+.learning-progress-bar{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#6e61dc,#9c8cff)}
+@media(max-width:850px){.learning-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.learning-stats{gap:7px}.learning-stat{padding:10px}.learning-stat strong{font-size:18px}}

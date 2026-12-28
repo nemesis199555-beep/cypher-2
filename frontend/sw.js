@@ -1,4 +1,4 @@
-const CACHE_NAME = "cypher-shell-v8";
+const CACHE_NAME = "cypher-shell-v9";
 const SHELL = ["/", "/app.css", "/app.js", "/config.js", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

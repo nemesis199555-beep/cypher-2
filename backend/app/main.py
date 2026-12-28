@@ -24,6 +24,7 @@ from .chat_api import create_chat_router
 from .agent_api import create_agent_router
 from .agent_jobs_api import create_agent_jobs_router
 from .memory_api import create_memory_router
+from .learning_api import create_learning_router
 from .worker_health import WorkerHealthStore
 from .project_audit import build_project_audit
 
@@ -132,6 +133,13 @@ app.include_router(
 )
 app.include_router(
     create_agent_jobs_router(
+        current_user_dependency=bearer_user_id,
+        database_path=lambda: settings.database_path,
+    )
+)
+
+app.include_router(
+    create_learning_router(
         current_user_dependency=bearer_user_id,
         database_path=lambda: settings.database_path,
     )
