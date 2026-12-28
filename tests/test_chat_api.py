@@ -248,3 +248,30 @@ def test_chat_uses_owner_preferences_and_recent_feedback_without_replaying_chat(
     assert "دقیق و مرحله‌ای" in system_text
     assert "Please explain each step more clearly." in system_text
     assert "private old question" not in system_text
+
+
+def test_owner_preferences_api_is_authenticated_versioned_and_isolated(client):
+    initial = client.get("/v1/chat/preferences", headers={"X-Owner": "owner-a"})
+    assert initial.status_code == 200
+    assert initial.json()["revision"] == 0
+
+    saved = client.put("/v1/chat/preferences", headers={"X-Owner": "owner-a"}, json={
+        "preferences": {"preferred_language": "فارسی", "response_style": "دقیق و خلاصه"},
+        "expected_revision": 0,
+    })
+    assert saved.status_code == 200
+    assert saved.json()["revision"] == 1
+
+    conflict = client.put("/v1/chat/preferences", headers={"X-Owner": "owner-a"}, json={
+        "preferences": {"preferred_language": "English"}, "expected_revision": 0,
+    })
+    assert conflict.status_code == 422
+
+    other = client.get("/v1/chat/preferences", headers={"X-Owner": "owner-b"})
+    assert other.json()["revision"] == 0
+    assert other.json()["preferences"] == {}
+
+    invalid = client.put("/v1/chat/preferences", headers={"X-Owner": "owner-a"}, json={
+        "preferences": {"capabilities": ["admin"]},
+    })
+    assert invalid.status_code == 422
