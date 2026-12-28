@@ -2,6 +2,7 @@
   "use strict";
   let API_BASE = (localStorage.getItem("cypher_api_base_url") || window.CYPHER_API_BASE_URL || "").replace(/\/$/, "");
   const $ = (id) => document.getElementById(id);
+  let preferenceRevision = 0;
   const state = { token: sessionStorage.getItem("cypher_token") || "", email: "", conversationId: sessionStorage.getItem("cypher_conversation_id") || null };
 
   async function api(path, options = {}) {
@@ -115,7 +116,7 @@
     button.addEventListener("click", () => {
       document.querySelectorAll(".nav-button").forEach((item) => item.classList.toggle("active", item === button));
       document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== button.dataset.view));
-      if (button.dataset.view === "memory-view") loadMemories();
+      if (button.dataset.view === "memory-view") { loadMemories(); loadPreferences(); }
       if (button.dataset.view === "learning-view") loadLearning();
       if (button.dataset.view === "jobs-view") {
         loadJobs();
@@ -237,6 +238,48 @@
   }
 
   $("refresh-learning").addEventListener("click", loadLearning);
+
+  async function loadPreferences() {
+    setMessage("preferences-message", "در حال بارگذاری ترجیحات...");
+    try {
+      const data = await api("/v1/chat/preferences");
+      preferenceRevision = data.revision || 0;
+      const prefs = data.preferences || {};
+      $("preference-language").value = prefs.preferred_language || "";
+      $("preference-style").value = prefs.response_style || "";
+      $("preference-content").value = (prefs.content_preferences || []).join("\\n");
+      $("preference-goals").value = (prefs.learning_goals || []).join("\\n");
+      setMessage("preferences-message", "ترجیحات بارگذاری شد.");
+    } catch (error) {
+      setMessage("preferences-message", error.message, true);
+    }
+  }
+
+  $("preferences-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const lines = (value) => value.split(/\\r?\\n/).map((item) => item.trim()).filter(Boolean);
+    const preferences = {
+      preferred_language: $("preference-language").value.trim(),
+      response_style: $("preference-style").value.trim(),
+      content_preferences: lines($("preference-content").value),
+      learning_goals: lines($("preference-goals").value)
+    };
+    setMessage("preferences-message", "در حال ذخیره...");
+    const submit = $("preferences-form").querySelector("button[type=submit]");
+    submit.disabled = true;
+    try {
+      const saved = await api("/v1/chat/preferences", {
+        method: "PUT",
+        body: JSON.stringify({ preferences, expected_revision: preferenceRevision })
+      });
+      preferenceRevision = saved.revision;
+      setMessage("preferences-message", "ترجیحات ذخیره شد و در پاسخ‌های بعدی اعمال می‌شود.");
+    } catch (error) {
+      setMessage("preferences-message", error.message, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
 
   function showEmptyChat() {
     const history = $("chat-history");
