@@ -76,3 +76,7 @@ footer{height:52px;display:flex;align-items:center;justify-content:space-between
 @media(max-width:520px){.topbar{height:68px}.brand-mark{width:36px;height:36px}.auth-panel{padding:22px;margin-top:4vh}.auth-copy h1{font-size:23px}.view-heading h2{font-size:17px}.chat-history{height:48vh}.composer{grid-template-columns:1fr 42px}.composer select{grid-column:1/-1;width:100%}.composer textarea{grid-column:1}.send-button{grid-column:2;grid-row:2}.chat-bubble{max-width:94%}.inline-form{flex-direction:column}.inline-form button{width:100%}footer{font-size:9px}}
 @media(prefers-reduced-motion:no-preference){button{transition:filter .15s,transform .15s}button:active{transform:scale(.98)}}
 .server-row{display:grid;grid-template-columns:1fr auto;gap:8px}.server-row button{white-space:nowrap}
+
+.chat-actions{display:flex;justify-content:flex-start;margin-top:8px}
+.chat-copy-button{border:1px solid #344159;border-radius:8px;padding:5px 10px;background:#242e40;color:#cbd5e1;font:inherit;font-size:10px;cursor:pointer}
+.chat-copy-button:disabled{opacity:.6;cursor:wait}
