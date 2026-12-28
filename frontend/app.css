@@ -62,6 +62,7 @@ input::placeholder,textarea::placeholder{color:#64748b}
 .send-button{height:42px;border:0;border-radius:12px;background:var(--accent);color:white;font-size:23px}
 .message{font-size:11px;color:var(--muted);min-height:18px;margin:10px 0 0}
 .message.error{color:var(--danger)}
+.result-actions{display:flex;justify-content:flex-start;margin-top:16px}
 .result-panel{margin-top:18px;padding:16px;border:1px solid var(--line);background:#0e141e;border-radius:14px;font-size:12px;line-height:2;white-space:pre-wrap;overflow-wrap:anywhere}
 .inline-form{display:flex;gap:10px;margin:18px 0}
 .compact-form{margin:18px 0;padding:16px;background:#0f1621;border:1px solid var(--line);border-radius:14px}
