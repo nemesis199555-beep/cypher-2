@@ -257,7 +257,7 @@
 
   $("preferences-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const lines = (value) => value.split(/\\r?\n/).map((item) => item.trim()).filter(Boolean);
+    const lines = (value) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
     const preferences = {
       preferred_language: $("preference-language").value.trim(),
       response_style: $("preference-style").value.trim(),
