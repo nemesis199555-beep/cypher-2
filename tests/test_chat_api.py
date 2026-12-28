@@ -245,7 +245,7 @@ def test_chat_uses_owner_preferences_and_recent_feedback_without_replaying_chat(
     assert len(response.json()["response_hash"]) == 64
     system_text = "\\n".join(item["content"] for item in observed["messages"] if item["role"] == "system")
     assert "فارسی" in system_text
-    assert "response_style" in system_text and "پاسخ‌ها" in system_text
+    assert "response_style" in system_text and "دقیق" in system_text
     assert "Please explain each step more clearly." in system_text
     assert "private old question" not in system_text
 
