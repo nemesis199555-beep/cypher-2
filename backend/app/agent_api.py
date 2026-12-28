@@ -30,7 +30,13 @@ def _configured_capabilities() -> set[str]:
     capabilities = {item.strip() for item in raw.split(",") if item.strip()}
     if any(not _CAPABILITY_PATTERN.fullmatch(item) for item in capabilities):
         raise ValueError("CYPHER_AGENT_CAPABILITIES contains an invalid capability.")
-    # Read-only project inventory is always available to the agent; it exposes\n    # sanitized implementation/configuration facts and never returns secrets.\n    capabilities.add("system.audit.read")\n    return capabilities\n\n\ndef run_agent_goal(
+    # Read-only project inventory is always available to the agent; it exposes
+    # sanitized implementation/configuration facts and never returns secrets.
+    capabilities.add("system.audit.read")
+    return capabilities
+
+
+def run_agent_goal(
     owner_id: str,
     goal: str,
     database_path: str,
