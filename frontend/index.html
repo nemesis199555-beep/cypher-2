@@ -117,6 +117,22 @@
 
           <section id="memory-view" class="view panel hidden">
             <div class="view-heading"><div><p class="eyebrow">PERSISTENT MEMORY</p><h2>حافظه سایفر</h2></div></div>
+            <section class="learning-section">
+              <h3>ترجیحات شخصی پاسخ</h3>
+              <p class="section-intro">این تنظیمات فقط برای حساب تو ذخیره می‌شوند و در پاسخ‌های بعدی، در صورت مرتبط بودن، اعمال خواهند شد.</p>
+              <form id="preferences-form" class="stack-form compact-form">
+                <label for="preference-language">زبان ترجیحی</label>
+                <input id="preference-language" type="text" maxlength="2000" placeholder="مثلاً فارسی">
+                <label for="preference-style">سبک پاسخ</label>
+                <textarea id="preference-style" rows="2" maxlength="2000" placeholder="مثلاً دقیق، مستقیم و مرحله‌ای"></textarea>
+                <label for="preference-content">ترجیحات محتوایی (هر مورد در یک خط)</label>
+                <textarea id="preference-content" rows="2" maxlength="2000" placeholder="موضوعات و قالب‌های مورد علاقه"></textarea>
+                <label for="preference-goals">هدف‌های یادگیری (هر مورد در یک خط)</label>
+                <textarea id="preference-goals" rows="2" maxlength="2000" placeholder="مهارت‌هایی که می‌خواهی تقویت شوند"></textarea>
+                <button class="primary-button" type="submit">ذخیره ترجیحات</button>
+                <p id="preferences-message" class="message" role="status"></p>
+              </form>
+            </section>
             <form id="memory-search-form" class="inline-form">
               <input id="memory-query" type="search" maxlength="200" placeholder="جست‌وجو در حافظه...">
               <button class="secondary-button" type="submit">جست‌وجو</button>
