@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -33,7 +34,7 @@ class EncryptedFeedbackStore:
         self.database_path = database_path
 
     def initialize(self) -> None:
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS response_feedback (
                     feedback_id TEXT PRIMARY KEY,
@@ -108,6 +109,15 @@ class EncryptedFeedbackStore:
     def _validate_owner(owner_id: str) -> None:
         if not isinstance(owner_id, str) or not owner_id or owner_id.strip() != owner_id or len(owner_id) > 128:
             raise ValueError("A valid owner identifier is required.")
+
+    @contextmanager
+    def _connection(self):
+        db = self._connect()
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
 
     def _connect(self):
         if self.database_path != ":memory:":
