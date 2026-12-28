@@ -24,6 +24,8 @@ def _python_sources(root: Path) -> list[Path]:
         for path in base.rglob("*.py"):
             if any(part in {".git", ".venv", "__pycache__"} for part in path.parts):
                 continue
+            if path.name == "project_audit.py":
+                continue
             sources.append(path)
             if len(sources) >= 500:
                 return sources
@@ -280,7 +282,7 @@ def build_project_audit(
         "project": "CYPHER",
         "source_revision": revision or "unknown",
         "runtime": {
-            "api_process": "running",
+            "api_process": "running" if app is not None else "not_assessed",
             "database_path_configured": bool(database_path),
             "model_provider_configuration_declared": bool(provider_ids),
             "declared_model_provider_count": len(provider_ids),
