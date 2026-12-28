@@ -319,3 +319,37 @@ def test_agent_injects_only_authenticated_owner_preferences_into_model_context(c
     assert "independent model architecture" in owner_a_prompts
     assert "concise and direct" not in owner_b_prompts
     assert "independent model architecture" not in owner_b_prompts
+
+
+def test_explicit_self_audit_runs_without_model_planning_json(client, monkeypatch):
+    # Deliberately invalid planner output: the named read-only tool must not
+    # depend on the model planner. The general model may still synthesize results.
+    configure_model(monkeypatch, "not valid planner JSON")
+    calls = []
+    original_urlopen = __import__(
+        "backend.app.providers.openai_compatible", fromlist=["urlopen"]
+    ).urlopen
+
+    def capture_request(request, timeout):
+        payload = json.loads(request.data.decode())
+        calls.append(payload)
+        return original_urlopen(request, timeout)
+
+    monkeypatch.setattr(
+        "backend.app.providers.openai_compatible.urlopen", capture_request
+    )
+    response = client.post(
+        "/v1/agent/run",
+        headers={"X-Owner": "owner-a"},
+        json={"goal": "فقط ابزار project.self_audit را اجرا کن و خروجی کامل را برگردان."},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "succeeded"
+    assert data["plan"][0]["tool_name"] == "project.self_audit"
+    assert data["steps"][0]["status"] == "succeeded"
+    assert isinstance(data["steps"][0]["result"], dict)
+    # Only the optional final synthesis calls the provider; planner JSON is bypassed.
+    assert len(calls) == 1
+    assert "task planner" not in calls[0]["messages"][0]["content"]

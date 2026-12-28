@@ -23,6 +23,28 @@ class AgentRunRequest(BaseModel):
 
 
 _CAPABILITY_PATTERN = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
+_SELF_AUDIT_ACTION_PATTERN = re.compile(
+    r"\b(run|execute|invoke|perform)\b|اجرا|فراخوانی|انجام بده|انجام کن",
+    re.IGNORECASE,
+)
+
+
+def _explicit_read_only_tool_plan(goal: str) -> dict | None:
+    """Build a fixed plan only for an explicit request to run the safe self-audit tool."""
+    if not re.search(r"(?<![\w.])project\.self_audit(?![\w.])", goal, re.IGNORECASE):
+        return None
+    if not _SELF_AUDIT_ACTION_PATTERN.search(goal):
+        return None
+    return {
+        "goal": goal,
+        "steps": [{
+            "step_id": "self_audit",
+            "description": "Run the registered read-only project self-audit tool.",
+            "tool_name": "project.self_audit",
+            "arguments": {},
+            "depends_on": [],
+        }],
+    }
 
 
 def _configured_capabilities() -> set[str]:
@@ -235,6 +257,12 @@ def run_agent_goal(
             if set(item) != expected_checkpoint_fields or item.get("step_id") != step_id:
                 raise ValueError("Stored agent checkpoint is invalid.")
             restored_outcomes[step_id] = StepOutcome(**item)
+
+    # This one narrowly-scoped, read-only tool has a deterministic plan. When
+    # the owner explicitly names it and asks to run it, do not make execution
+    # depend on the language model producing perfectly formatted planner JSON.
+    if stored_plan_snapshot is None:
+        stored_plan_snapshot = _explicit_read_only_tool_plan(goal)
 
     owner_preferences_context = preferences.get(owner_id)["preferences"]
 
