@@ -92,3 +92,14 @@ footer{height:52px;display:flex;align-items:center;justify-content:space-between
 .learning-progress-bar{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#6e61dc,#9c8cff)}
 @media(max-width:850px){.learning-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.learning-stats{gap:7px}.learning-stat{padding:10px}.learning-stat strong{font-size:18px}}
+
+
+.chat-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-inline-start:8px;color:var(--muted);font-size:11px}
+.chat-feedback>small{font-size:11px}
+.feedback-vote{border:1px solid var(--line);background:#172231;color:var(--text);border-radius:8px;padding:5px 9px;min-width:34px}
+.feedback-vote:disabled{opacity:.55}
+.feedback-form{display:flex;flex-direction:column;gap:7px;flex-basis:100%;max-width:320px;margin-top:6px}
+.feedback-form select,.feedback-form textarea{width:100%;border:1px solid var(--line);background:#0e141e;color:var(--text);border-radius:8px;padding:9px;font:inherit;font-size:12px}
+.feedback-form textarea{resize:vertical}
+.feedback-form button{align-self:flex-start}
+.feedback-status{flex-basis:100%;color:var(--muted);font-size:10px}
