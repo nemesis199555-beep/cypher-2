@@ -40,6 +40,27 @@ def step(step_id, tool_name="echo", arguments=None, depends_on=None):
     }
 
 
+
+def test_planner_uses_nonzero_temperature_for_provider_compatibility():
+    goal = "Check planning parameters"
+    captured = {}
+    router = ModelRouter()
+
+    def capture_request(request):
+        captured.update(request.parameters or {})
+        return plan_json(goal, [step("one")])
+
+    router.register(
+        ModelSpec("test", "model", frozenset({"planning"}), capture_request)
+    )
+    AgentOrchestrator(
+        model_router=router,
+        planner=TaskPlanner(),
+        runtime=AgentRuntime(granted_capabilities={"read"}),
+    ).run(goal)
+
+    assert captured["temperature"] == 0.6
+
 def test_orchestrator_routes_plan_and_executes_registered_tool():
     goal = "Echo a greeting"
     runtime = AgentRuntime(granted_capabilities={"read"})
