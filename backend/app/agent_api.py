@@ -15,6 +15,7 @@ from .providers.openai_compatible import ProviderConfigurationError
 from .research_tool import TavilySearchAdapter
 from .owner_preferences import OwnerPreferenceStore
 from .model_runtime_manager import ModelRuntimeManager
+from .project_audit import build_project_audit
 
 
 class AgentRunRequest(BaseModel):
@@ -29,10 +30,7 @@ def _configured_capabilities() -> set[str]:
     capabilities = {item.strip() for item in raw.split(",") if item.strip()}
     if any(not _CAPABILITY_PATTERN.fullmatch(item) for item in capabilities):
         raise ValueError("CYPHER_AGENT_CAPABILITIES contains an invalid capability.")
-    return capabilities
-
-
-def run_agent_goal(
+    # Read-only project inventory is always available to the agent; it exposes\n    # sanitized implementation/configuration facts and never returns secrets.\n    capabilities.add("system.audit.read")\n    return capabilities\n\n\ndef run_agent_goal(
     owner_id: str,
     goal: str,
     database_path: str,
@@ -50,6 +48,19 @@ def run_agent_goal(
     model_router = build_model_router_from_env()
 
     runtime = AgentRuntime(granted_capabilities=capabilities)
+    runtime.register(ToolSpec(
+        name="project.self_audit",
+        capability="system.audit.read",
+        handler=lambda args: build_project_audit(
+            database_path=database_path, capabilities=capabilities
+        ),
+        description=(
+            "Read a sanitized, evidence-based inventory of this CYPHER checkout and "
+            "runtime. Distinguishes source presence from configuration and live health; "
+            "does not call external services, change files, or expose secret values."
+        ),
+        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    ))
     model_runtime_manager = ModelRuntimeManager()
     runtime.register(ToolSpec(
         name="model.runtime.status",
