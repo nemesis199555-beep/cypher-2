@@ -247,8 +247,8 @@
       const prefs = data.preferences || {};
       $("preference-language").value = prefs.preferred_language || "";
       $("preference-style").value = prefs.response_style || "";
-      $("preference-content").value = (prefs.content_preferences || []).join("\\n");
-      $("preference-goals").value = (prefs.learning_goals || []).join("\\n");
+      $("preference-content").value = (prefs.content_preferences || []).join("\n");
+      $("preference-goals").value = (prefs.learning_goals || []).join("\n");
       setMessage("preferences-message", "ترجیحات بارگذاری شد.");
     } catch (error) {
       setMessage("preferences-message", error.message, true);
@@ -257,7 +257,7 @@
 
   $("preferences-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const lines = (value) => value.split(/\\r?\\n/).map((item) => item.trim()).filter(Boolean);
+    const lines = (value) => value.split(/\\r?\n/).map((item) => item.trim()).filter(Boolean);
     const preferences = {
       preferred_language: $("preference-language").value.trim(),
       response_style: $("preference-style").value.trim(),
