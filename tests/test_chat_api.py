@@ -208,3 +208,43 @@ def test_chat_persists_multi_turn_history_and_isolates_owners(client, monkeypatc
         json={"prompt": "read it", "conversation_id": conversation_id},
     )
     assert foreign.status_code == 404
+
+
+def test_chat_uses_owner_preferences_and_recent_feedback_without_replaying_chat(client, monkeypatch, tmp_path):
+    from backend.app.conversation_store import EncryptedConversationStore
+    from backend.app.feedback_store import EncryptedFeedbackStore
+    from backend.app.owner_preferences import OwnerPreferenceStore
+    from hashlib import sha256
+
+    path = str(tmp_path / "chat.sqlite3")
+    OwnerPreferenceStore(path).update("owner-a", {
+        "preferred_language": "فارسی",
+        "response_style": "پاسخ‌ها دقیق و مرحله‌ای باشند",
+    })
+    conversations = EncryptedConversationStore(path)
+    conversations.initialize()
+    previous = conversations.create("owner-a")
+    conversations.append_turn("owner-a", previous.conversation_id, "private old question", "old answer")
+    EncryptedFeedbackStore(path).record(
+        "owner-a", previous.conversation_id, sha256(b"old answer").hexdigest(),
+        "down", "clarity", "Please explain each step more clearly."
+    )
+
+    configure_provider(monkeypatch)
+    monkeypatch.setenv("PRIMARY_KEY", "test-secret")
+    observed = {}
+
+    def fake_urlopen(request, timeout):
+        payload = json.loads(request.data.decode())
+        observed["messages"] = payload["messages"]
+        return FakeResponse(json.dumps({"choices": [{"message": {"content": "پاسخ تازه"}}]}).encode())
+
+    monkeypatch.setattr("backend.app.providers.openai_compatible.urlopen", fake_urlopen)
+    response = client.post("/v1/chat", headers={"X-Owner": "owner-a"}, json={"prompt": "سلام"})
+    assert response.status_code == 200
+    assert len(response.json()["response_hash"]) == 64
+    system_text = "\\n".join(item["content"] for item in observed["messages"] if item["role"] == "system")
+    assert "فارسی" in system_text
+    assert "دقیق و مرحله‌ای" in system_text
+    assert "Please explain each step more clearly." in system_text
+    assert "private old question" not in system_text
