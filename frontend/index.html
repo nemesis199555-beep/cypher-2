@@ -58,6 +58,7 @@
           <nav class="nav-list" aria-label="بخش‌ها">
             <button class="nav-button active" data-view="chat-view" type="button">گفت‌وگو</button>
             <button class="nav-button" data-view="agent-view" type="button">اجرای مأموریت</button>
+            <button class="nav-button" data-view="learning-view" type="button">یادگیری و پیشرفت</button>
             <button class="nav-button" data-view="memory-view" type="button">حافظه</button>
             <button class="nav-button" data-view="jobs-view" type="button">کارهای پس‌زمینه</button>
           </nav>
@@ -102,6 +103,16 @@
             </div>
             <div id="agent-result" class="result-panel hidden" aria-live="polite"></div>
             <p id="agent-message" class="message" role="status"></p>
+          </section>
+
+          <section id="learning-view" class="view panel hidden">
+            <div class="view-heading"><div><p class="eyebrow">LEARNING & QUALITY</p><h2>یادگیری و پیشرفت سایفر</h2></div><button id="refresh-learning" class="secondary-button" type="button">به‌روزرسانی</button></div>
+            <p class="section-intro">این گزارش فقط از معیارهای اجرای مأموریت‌ها ساخته می‌شود؛ متن درخواست‌ها و پاسخ‌ها در این بخش ذخیره یا نمایش داده نمی‌شوند.</p>
+            <div id="learning-message" class="message" role="status">برای مشاهده گزارش، صفحه را باز کن.</div>
+            <div id="learning-stats" class="learning-stats"></div>
+            <section class="learning-section"><h3>روند اجراهای اخیر</h3><div id="learning-history" class="item-list"></div></section>
+            <section class="learning-section"><h3>خطاهای پرتکرار</h3><div id="learning-warnings" class="item-list"></div></section>
+            <section class="learning-section"><h3>اقدام‌های پیشنهادی</h3><div id="learning-actions" class="item-list"></div></section>
           </section>
 
           <section id="memory-view" class="view panel hidden">
