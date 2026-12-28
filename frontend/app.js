@@ -182,15 +182,17 @@
       const copy = document.createElement("button");
       copy.className = "chat-copy-button";
       copy.type = "button";
-      copy.textContent = "کپی پاسخ";
+      copy.textContent = "⧉";
+      copy.title = "کپی پاسخ";
       copy.setAttribute("aria-label", "کپی متن پاسخ سایفر");
       copy.addEventListener("click", async () => {
         copy.disabled = true;
         try {
           await copyText(content);
-          copy.textContent = "کپی شد ✓";
+          copy.textContent = "✓";
+          copy.title = "کپی شد";
           setMessage("chat-message", "پاسخ سایفر در کلیپ‌بورد کپی شد.");
-          window.setTimeout(() => { copy.textContent = "کپی پاسخ"; }, 1800);
+          window.setTimeout(() => { copy.textContent = "⧉"; copy.title = "کپی پاسخ"; }, 1800);
         } catch (error) {
           setMessage("chat-message", error.message, true);
         } finally {
