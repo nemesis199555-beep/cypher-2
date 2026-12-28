@@ -53,7 +53,7 @@ def create_chat_router(
             raise HTTPException(status_code=404, detail="Conversation not found.")
         return {
             "conversation_id": conversation.conversation_id,
-            "messages": list(conversation.messages),
+            "messages": [\n                {**message, **({"response_hash": sha256(message["content"].encode("utf-8")).hexdigest()} if message["role"] == "assistant" else {})}\n                for message in conversation.messages\n            ],
             "created_at": conversation.created_at,
             "updated_at": conversation.updated_at,
         }
