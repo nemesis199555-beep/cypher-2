@@ -173,8 +173,33 @@
     label.className = "chat-meta";
     label.textContent = meta || (role === "user" ? "شما" : "CYPHER");
     const body = document.createElement("div");
+    body.className = "chat-content";
     body.textContent = content;
     bubble.append(label, body);
+    if (role === "assistant") {
+      const actions = document.createElement("div");
+      actions.className = "chat-actions";
+      const copy = document.createElement("button");
+      copy.className = "chat-copy-button";
+      copy.type = "button";
+      copy.textContent = "کپی پاسخ";
+      copy.setAttribute("aria-label", "کپی متن پاسخ سایفر");
+      copy.addEventListener("click", async () => {
+        copy.disabled = true;
+        try {
+          await copyText(content);
+          copy.textContent = "کپی شد ✓";
+          setMessage("chat-message", "پاسخ سایفر در کلیپ‌بورد کپی شد.");
+          window.setTimeout(() => { copy.textContent = "کپی پاسخ"; }, 1800);
+        } catch (error) {
+          setMessage("chat-message", error.message, true);
+        } finally {
+          copy.disabled = false;
+        }
+      });
+      actions.append(copy);
+      bubble.append(actions);
+    }
     history.appendChild(bubble);
     history.scrollTop = history.scrollHeight;
   }
