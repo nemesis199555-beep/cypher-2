@@ -25,6 +25,7 @@ from .agent_api import create_agent_router
 from .agent_jobs_api import create_agent_jobs_router
 from .memory_api import create_memory_router
 from .worker_health import WorkerHealthStore
+from .project_audit import build_project_audit
 
 settings = load_settings()
 
@@ -140,6 +141,12 @@ app.include_router(
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "service": "cypher-api"}
+
+
+@app.get("/v1/system/self-audit")
+def self_audit(_user_id: Annotated[str, Depends(bearer_user_id)]) -> dict:
+    """Return sanitized implementation/configuration facts for the authenticated owner."""
+    return build_project_audit(database_path=settings.database_path, app=app)
 
 
 @app.get("/health/worker")
