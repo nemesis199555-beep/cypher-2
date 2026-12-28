@@ -29,6 +29,10 @@ class FeedbackRequest(BaseModel):
     category: Literal["accuracy", "clarity", "detail", "tone", "relevance", "other"] | None = None
     note: str = Field(default="", max_length=1000)
 
+class PreferenceUpdateRequest(BaseModel):
+    preferences: dict[str, Any]
+    expected_revision: int | None = Field(default=None, ge=0)
+
 
 def create_chat_router(
     *,
@@ -39,6 +43,22 @@ def create_chat_router(
 
     def db_path() -> str:
         return database_path() if callable(database_path) else database_path
+
+    @router.get("/preferences")
+    def get_preferences(owner_id: str = Depends(current_user_dependency)) -> dict:
+        return OwnerPreferenceStore(db_path()).get(owner_id)
+
+    @router.put("/preferences")
+    def update_preferences(
+        request: PreferenceUpdateRequest,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        try:
+            return OwnerPreferenceStore(db_path()).update(
+                owner_id, request.preferences, expected_revision=request.expected_revision
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
 
     @router.get("/{conversation_id}")
     def get_conversation(
