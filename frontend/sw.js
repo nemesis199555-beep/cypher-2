@@ -1,4 +1,4 @@
-const CACHE_NAME = "cypher-shell-v7";
+const CACHE_NAME = "cypher-shell-v8";
 const SHELL = ["/", "/app.css", "/app.js", "/config.js", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -21,7 +21,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/v1/") || url.pathname === "/health") return;
   event.respondWith(
-    fetch(request).then((response) => {
+    fetch(request, { cache: "no-cache" }).then((response) => {
       if (response.ok) {
         const copy = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
