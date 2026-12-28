@@ -24,14 +24,14 @@ class AgentRunRequest(BaseModel):
 
 _CAPABILITY_PATTERN = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
 _SELF_AUDIT_ACTION_PATTERN = re.compile(
-    r"\\b(run|execute|invoke|perform)\\b|اجرا|فراخوانی|انجام بده|انجام کن",
+    r"\b(run|execute|invoke|perform)\b|اجرا|فراخوانی|انجام بده|انجام کن",
     re.IGNORECASE,
 )
 
 
 def _explicit_read_only_tool_plan(goal: str) -> dict | None:
     """Build a fixed plan only for an explicit request to run the safe self-audit tool."""
-    if not re.search(r"(?<![\\w.])project\\.self_audit(?![\\w.])", goal, re.IGNORECASE):
+    if not re.search(r"(?<![\w.])project\.self_audit(?![\w.])", goal, re.IGNORECASE):
         return None
     if not _SELF_AUDIT_ACTION_PATTERN.search(goal):
         return None
