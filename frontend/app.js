@@ -225,9 +225,44 @@
       ];
       $("agent-result").textContent = lines.join("\n");
       $("agent-result").classList.remove("hidden");
+      $("copy-agent-result").disabled = false;
       setMessage("agent-message", "اجرای مأموریت تمام شد.");
     } catch (error) {
       setMessage("agent-message", error.message, true);
+    }
+  });
+
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.append(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    if (!copied) throw new Error("کپی خودکار در این مرورگر پشتیبانی نشد.");
+  }
+
+  $("copy-agent-result").addEventListener("click", async () => {
+    const content = $("agent-result").textContent;
+    if (!content) return;
+    const button = $("copy-agent-result");
+    button.disabled = true;
+    try {
+      await copyText(content);
+      button.textContent = "کپی شد ✓";
+      setMessage("agent-message", "گزارش مأموریت در کلیپ‌بورد کپی شد.");
+      window.setTimeout(() => { button.textContent = "کپی گزارش"; }, 1800);
+    } catch (error) {
+      setMessage("agent-message", error.message, true);
+    } finally {
+      button.disabled = false;
     }
   });
 
