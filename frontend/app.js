@@ -176,7 +176,7 @@
     body.className = "chat-content";
     body.textContent = content;
     bubble.append(label, body);
-    if (role === "assistant") {
+    if (role !== "user") {
       const actions = document.createElement("div");
       actions.className = "chat-actions";
       const copy = document.createElement("button");
