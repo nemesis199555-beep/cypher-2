@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .auth import create_access_token, decode_access_token, hash_password, verify_password
+from .api_rate_limit import ROUTE_LIMITS, consume_api_rate_limit, initialize_api_rate_limits
 from .auth_rate_limit import (
     clear_account_login_failures,
     initialize_login_rate_limits,
@@ -35,11 +36,48 @@ settings = load_settings()
 async def lifespan(_app: FastAPI):
     """Initialize persistent API state during the application lifespan."""
     initialize_database()
+    initialize_api_rate_limits(settings.database_path)
     WorkerHealthStore(settings.database_path).initialize()
     yield
 
 
 app = FastAPI(title="CYPHER API", version="0.1.0", lifespan=lifespan)
+
+@app.middleware("http")
+async def enforce_owner_api_rate_limits(request: Request, call_next):
+    """Throttle authenticated model and background-job submissions per owner."""
+    rule = ROUTE_LIMITS.get((request.method.upper(), request.url.path))
+    if rule is not None:
+        authorization = request.headers.get("authorization", "")
+        if authorization.startswith("Bearer "):
+            try:
+                claims = decode_access_token(authorization[7:].strip(), settings)
+                owner_id = str(claims["sub"])
+                retry_after = consume_api_rate_limit(
+                    settings.database_path,
+                    owner_id,
+                    rule.bucket,
+                    rule.limit,
+                    rule.window_seconds,
+                    settings.jwt_secret,
+                )
+            except (jwt.InvalidTokenError, KeyError, TypeError):
+                retry_after = None
+            except (sqlite3.Error, OSError, ValueError):
+                # Do not silently disable protection when the limiter store fails.
+                return __import__("fastapi").responses.JSONResponse(
+                    status_code=503,
+                    content={"detail": "Request protection is temporarily unavailable."},
+                    headers={"Retry-After": "30"},
+                )
+            if retry_after is not None:
+                return __import__("fastapi").responses.JSONResponse(
+                    status_code=429,
+                    content={"detail": "Too many requests. Try again later."},
+                    headers={"Retry-After": str(retry_after)},
+                )
+    return await call_next(request)
+
 
 _allowed_origins = [
     origin.strip()
