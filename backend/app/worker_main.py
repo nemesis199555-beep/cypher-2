@@ -57,6 +57,7 @@ def main() -> None:
     logging.getLogger(__name__).info(
         "CYPHER background worker starting; worker_id=%s", worker_id
     )
+    worker = build_worker()
     scheduler = build_backup_scheduler()
     backup_thread = threading.Thread(
         target=scheduler.run_forever,
@@ -64,7 +65,7 @@ def main() -> None:
         daemon=True,
     )
     backup_thread.start()
-    build_worker().run_forever()
+    worker.run_forever()
 
 
 if __name__ == "__main__":
