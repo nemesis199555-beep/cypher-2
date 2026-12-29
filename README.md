@@ -1,6 +1,5 @@
 # CYPHER
 
-CYPHER is a personal AI assistant project owned and directed by its maintainer. Its architecture is intended to remain provider-agnostic and extensible.
 
 CYPHER is a personal AI assistant project owned and directed by its maintainer. Its architecture is intended to remain provider-agnostic and extensible.
 
