@@ -4,9 +4,11 @@ Start with: python -m backend.app.worker_main
 """
 import logging
 import os
+import threading
 from uuid import uuid4
 
 from .agent_api import run_agent_goal
+from .backup_scheduler import build_backup_scheduler
 from .job_queue import EncryptedJobQueue
 from .worker import JobWorker
 from .worker_health import WorkerHealthStore
@@ -55,6 +57,13 @@ def main() -> None:
     logging.getLogger(__name__).info(
         "CYPHER background worker starting; worker_id=%s", worker_id
     )
+    scheduler = build_backup_scheduler()
+    backup_thread = threading.Thread(
+        target=scheduler.run_forever,
+        name="cypher-backup-scheduler",
+        daemon=True,
+    )
+    backup_thread.start()
     build_worker().run_forever()
 
 
