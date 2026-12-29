@@ -109,6 +109,13 @@ def test_apply_creates_verified_old_key_backup_and_rotates_all_rows(tmp_path, ke
         with pytest.raises(Exception):
             AESGCM(OLD).decrypt(nonce, ciphertext, _aad("memory", "u1", "m1"))
 
+    # A full read-only preflight with the new key proves every migrated table is readable.
+    import os
+    os.environ["CYPHER_MEMORY_KEY"] = _encoded(NEW)
+    os.environ["CYPHER_MEMORY_NEW_KEY"] = _encoded(b"z" * 32)
+    verified = rotate_database_key(str(path))
+    assert verified["total_encrypted_records"] == 5
+
 
 def test_corrupt_row_aborts_without_partial_database_migration(tmp_path, keys):
     path = tmp_path / "cypher.db"
