@@ -2,6 +2,8 @@
 
 CYPHER is a personal AI assistant project owned and directed by its maintainer. Its architecture is intended to remain provider-agnostic and extensible.
 
+CYPHER is a personal AI assistant project owned and directed by its maintainer. Its architecture is intended to remain provider-agnostic and extensible.
+
 ## Account recovery codes
 
 An authenticated owner can generate ten one-time recovery codes:
@@ -29,10 +31,6 @@ Content-Type: application/json
 A successful recovery consumes the entire set, changes the password, and increments the account token version so all existing access tokens are revoked. Sign in again with the new password, then generate and safely store a fresh set of recovery codes. Invalid attempts use the existing account/IP authentication throttling and return a generic error that does not reveal whether an email address exists.
 
 These are offline recovery codes, not email-based password reset. CYPHER does not send email or rely on an unconfigured mail provider.
-
-# CYPHER
-
-CYPHER is a personal AI assistant project owned and directed by its maintainer. Its architecture is intended to remain provider-agnostic and extensible.
 
 ## Current backend capabilities
 
