@@ -26,10 +26,11 @@ def verify_password(password_hash: str, password: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, settings: Settings) -> str:
+def create_access_token(user_id: str, settings: Settings, token_version: int = 0) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
+        "ver": int(token_version),
         "iss": settings.jwt_issuer,
         "aud": settings.jwt_audience,
         "iat": now,

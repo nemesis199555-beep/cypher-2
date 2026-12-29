@@ -7,7 +7,7 @@
   <meta name="description" content="CYPHER — دستیار هوش مصنوعی شخصی">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=11">
+  <link rel="stylesheet" href="/app.css?v=12">
   <title>CYPHER | سایفر</title>
 </head>
 <body>
@@ -47,6 +47,18 @@
           </div>
           <p id="auth-message" class="message" role="status"></p>
         </form>
+        <button id="show-recovery-form" class="ghost-button" type="button">بازیابی حساب با کد</button>
+        <form id="recover-form" class="stack-form hidden">
+          <label for="recover-email">ایمیل حساب</label>
+          <input id="recover-email" type="email" required maxlength="254" autocomplete="username">
+          <label for="recover-code">کد بازیابی</label>
+          <input id="recover-code" type="text" required minlength="32" maxlength="39" autocomplete="off" placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX">
+          <label for="recover-password">رمز عبور جدید</label>
+          <input id="recover-password" type="password" required minlength="12" maxlength="256" autocomplete="new-password">
+          <button class="primary-button" type="submit">تغییر رمز عبور</button>
+          <button id="cancel-recovery" class="secondary-button" type="button">بازگشت به ورود</button>
+          <p id="recover-message" class="message" role="status"></p>
+        </form>
       </section>
 
       <section id="workspace" class="workspace hidden">
@@ -61,6 +73,7 @@
             <button class="nav-button" data-view="learning-view" type="button">یادگیری و پیشرفت</button>
             <button class="nav-button" data-view="memory-view" type="button">حافظه</button>
             <button class="nav-button" data-view="jobs-view" type="button">کارهای پس‌زمینه</button>
+            <button class="nav-button" data-view="security-view" type="button">امنیت حساب</button>
           </nav>
           <div class="sidebar-note">
             <span class="status-dot"></span>
@@ -173,12 +186,23 @@
             <div id="job-list" class="item-list" aria-live="polite"></div>
             <p id="jobs-message" class="message" role="status"></p>
           </section>
+          <section id="security-view" class="view panel hidden">
+            <div class="view-heading"><div><p class="eyebrow">ACCOUNT SECURITY</p><h2>امنیت و بازیابی حساب</h2></div></div>
+            <p class="section-intro">برای روزی که رمز عبورت را فراموش کردی، ده کد بازیابی یک‌بارمصرف بساز. این کدها فقط همین یک‌بار نمایش داده می‌شوند؛ آن‌ها را در Password Manager یا جای امن آفلاین ذخیره کن.</p>
+            <p class="section-intro">ساخت مجموعه جدید، همه کدهای قبلی را باطل می‌کند. پس از استفاده از یک کد، رمز عبور تغییر می‌کند و تمام نشست‌های قبلی از اعتبار می‌افتند.</p>
+            <button id="generate-recovery-codes" class="primary-button" type="button">ساخت ۱۰ کد بازیابی</button>
+            <div id="recovery-codes-panel" class="result-panel hidden">
+              <pre id="recovery-codes-list"></pre>
+              <button id="copy-recovery-codes" class="secondary-button" type="button">کپی کدها</button>
+            </div>
+            <p id="security-message" class="message" role="status"></p>
+          </section>
         </section>
       </section>
     </main>
     <footer><span>CYPHER</span><span>نسخه اولیه وب‌اپ · اتصال اینترنت لازم است</span></footer>
   </div>
   <script src="/config.js"></script>
-  <script src="/app.js?v=11" defer></script>
+  <script src="/app.js?v=12" defer></script>
 </body>
 </html>

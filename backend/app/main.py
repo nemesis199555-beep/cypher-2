@@ -27,6 +27,7 @@ from .agent_api import create_agent_router
 from .agent_jobs_api import create_agent_jobs_router
 from .memory_api import create_memory_router
 from .learning_api import create_learning_router
+from .recovery import create_recovery_router, initialize_recovery_codes
 from .worker_health import WorkerHealthStore
 from .project_audit import build_project_audit
 
@@ -44,9 +45,10 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="CYPHER API", version="0.1.0", lifespan=lifespan)
 
+
 @app.middleware("http")
 async def enforce_owner_api_rate_limits(request: Request, call_next):
-    """Throttle authenticated model and background-job submissions per owner."""
+    """Throttle authenticated model, recovery-code, and background-job submissions."""
     rule = ROUTE_LIMITS.get((request.method.upper(), request.url.path))
     if rule is not None:
         authorization = request.headers.get("authorization", "")
@@ -65,14 +67,13 @@ async def enforce_owner_api_rate_limits(request: Request, call_next):
             except (jwt.InvalidTokenError, KeyError, TypeError):
                 retry_after = None
             except (sqlite3.Error, OSError, ValueError):
-                # Do not silently disable protection when the limiter store fails.
                 return JSONResponse(
                     status_code=503,
                     content={"detail": "Request protection is temporarily unavailable."},
                     headers={"Retry-After": "30"},
                 )
             if retry_after is not None:
-                return __import__("fastapi").responses.JSONResponse(
+                return JSONResponse(
                     status_code=429,
                     content={"detail": "Too many requests. Try again later."},
                     headers={"Retry-After": str(retry_after)},
@@ -113,12 +114,17 @@ def initialize_database() -> None:
                 id TEXT PRIMARY KEY,
                 email TEXT NOT NULL UNIQUE COLLATE NOCASE,
                 password_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                token_version INTEGER NOT NULL DEFAULT 0
             )
             """
         )
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+        if "token_version" not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
         db.commit()
         initialize_login_rate_limits(db)
+        initialize_recovery_codes(db)
 
 
 class Credentials(BaseModel):
@@ -143,8 +149,15 @@ def bearer_user_id(authorization: Annotated[str | None, Header()] = None) -> str
     token = authorization[7:].strip()
     try:
         claims = decode_access_token(token, settings)
-        return str(claims["sub"])
-    except (jwt.InvalidTokenError, KeyError, TypeError):
+        user_id = str(claims["sub"])
+        with closing(connect_db()) as db:
+            user = db.execute(
+                "SELECT token_version FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+        if user is None or int(claims.get("ver", 0)) != int(user["token_version"]):
+            raise jwt.InvalidTokenError("Session has been revoked.")
+        return user_id
+    except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired access token.",
@@ -152,37 +165,31 @@ def bearer_user_id(authorization: Annotated[str | None, Header()] = None) -> str
         )
 
 
-app.include_router(
-    create_memory_router(
-        current_user_dependency=bearer_user_id,
-        database_path=lambda: settings.database_path,
-    )
-)
-app.include_router(
-    create_chat_router(
-        current_user_dependency=bearer_user_id,
-        database_path=lambda: settings.database_path,
-    )
-)
-app.include_router(
-    create_agent_router(
-        current_user_dependency=bearer_user_id,
-        database_path=lambda: settings.database_path,
-    )
-)
-app.include_router(
-    create_agent_jobs_router(
-        current_user_dependency=bearer_user_id,
-        database_path=lambda: settings.database_path,
-    )
-)
-
-app.include_router(
-    create_learning_router(
-        current_user_dependency=bearer_user_id,
-        database_path=lambda: settings.database_path,
-    )
-)
+app.include_router(create_recovery_router(
+    current_user_dependency=bearer_user_id,
+    database_path=lambda: settings.database_path,
+    jwt_secret=lambda: settings.jwt_secret,
+))
+app.include_router(create_memory_router(
+    current_user_dependency=bearer_user_id,
+    database_path=lambda: settings.database_path,
+))
+app.include_router(create_chat_router(
+    current_user_dependency=bearer_user_id,
+    database_path=lambda: settings.database_path,
+))
+app.include_router(create_agent_router(
+    current_user_dependency=bearer_user_id,
+    database_path=lambda: settings.database_path,
+))
+app.include_router(create_agent_jobs_router(
+    current_user_dependency=bearer_user_id,
+    database_path=lambda: settings.database_path,
+))
+app.include_router(create_learning_router(
+    current_user_dependency=bearer_user_id,
+    database_path=lambda: settings.database_path,
+))
 
 
 @app.get("/health")
@@ -224,7 +231,7 @@ def register(credentials: Credentials) -> dict:
     try:
         with closing(connect_db()) as db:
             db.execute(
-                "INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO users (id, email, password_hash, created_at, token_version) VALUES (?, ?, ?, ?, 0)",
                 (user_id, email, password_hash, created_at),
             )
             db.commit()
@@ -234,7 +241,7 @@ def register(credentials: Credentials) -> dict:
     return {
         "user_id": user_id,
         "email": email,
-        "access_token": create_access_token(user_id, settings),
+        "access_token": create_access_token(user_id, settings, 0),
         "token_type": "bearer",
         "expires_in": settings.access_token_minutes * 60,
     }
@@ -254,7 +261,7 @@ def login(credentials: Credentials, request: Request) -> dict:
             )
 
         user = db.execute(
-            "SELECT id, email, password_hash FROM users WHERE email = ?",
+            "SELECT id, email, password_hash, token_version FROM users WHERE email = ?",
             (email,),
         ).fetchone()
 
@@ -271,7 +278,7 @@ def login(credentials: Credentials, request: Request) -> dict:
     return {
         "user_id": user["id"],
         "email": user["email"],
-        "access_token": create_access_token(user["id"], settings),
+        "access_token": create_access_token(user["id"], settings, user["token_version"]),
         "token_type": "bearer",
         "expires_in": settings.access_token_minutes * 60,
     }
@@ -294,7 +301,6 @@ def me(user_id: Annotated[str, Depends(bearer_user_id)]) -> dict:
     }
 
 
-# Serve the installable PWA from the same origin as the API.
 _FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 if _FRONTEND_DIR.is_dir():
     app.mount("/", StaticFiles(directory=str(_FRONTEND_DIR), html=True), name="frontend")
