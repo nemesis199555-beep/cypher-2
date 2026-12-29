@@ -107,6 +107,45 @@
     authenticate("login");
   });
   $("register-button").addEventListener("click", () => authenticate("register"));
+  $("show-recovery-form").addEventListener("click", () => {
+    $("auth-form").classList.add("hidden");
+    $("show-recovery-form").classList.add("hidden");
+    $("recover-form").classList.remove("hidden");
+    $("recover-email").value = $("email").value.trim();
+    setMessage("recover-message", "");
+  });
+  $("cancel-recovery").addEventListener("click", () => {
+    $("recover-form").classList.add("hidden");
+    $("auth-form").classList.remove("hidden");
+    $("show-recovery-form").classList.remove("hidden");
+  });
+  $("recover-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const submit = $("recover-form").querySelector("button[type=submit]");
+    submit.disabled = true;
+    setMessage("recover-message", "در حال بازیابی حساب...");
+    try {
+      await api("/v1/auth/recover", {
+        method: "POST",
+        body: JSON.stringify({
+          email: $("recover-email").value.trim(),
+          code: $("recover-code").value.trim(),
+          new_password: $("recover-password").value
+        })
+      });
+      $("recover-password").value = "";
+      $("recover-code").value = "";
+      $("recover-form").classList.add("hidden");
+      $("auth-form").classList.remove("hidden");
+      $("show-recovery-form").classList.remove("hidden");
+      $("email").value = $("recover-email").value.trim();
+      setMessage("auth-message", "رمز عبور تغییر کرد. حالا با رمز جدید وارد شو.");
+    } catch (error) {
+      setMessage("recover-message", error.message, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
   $("logout-button").addEventListener("click", () => {
     clearSession();
     showAuth();
@@ -118,6 +157,7 @@
       document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== button.dataset.view));
       if (button.dataset.view === "memory-view") { loadMemories(); loadPreferences(); }
       if (button.dataset.view === "learning-view") loadLearning();
+      if (button.dataset.view === "security-view") setMessage("security-message", "کدهای بازیابی فقط هنگام ساخت نمایش داده می‌شوند.");
       if (button.dataset.view === "jobs-view") {
         loadJobs();
         loadRecurringJobs();
@@ -481,6 +521,38 @@
     field.remove();
     if (!copied) throw new Error("کپی خودکار در این مرورگر پشتیبانی نشد.");
   }
+
+  $("generate-recovery-codes").addEventListener("click", async () => {
+    const button = $("generate-recovery-codes");
+    button.disabled = true;
+    setMessage("security-message", "در حال ساخت کدهای یک‌بارمصرف...");
+    $("recovery-codes-panel").classList.add("hidden");
+    try {
+      const result = await api("/v1/auth/recovery-codes", { method: "POST" });
+      $("recovery-codes-list").textContent = result.codes.join("\\n");
+      $("recovery-codes-panel").classList.remove("hidden");
+      setMessage("security-message", "۱۰ کد ساخته شد. همین حالا آن‌ها را در محل امن ذخیره کن؛ بعداً دوباره قابل نمایش نیستند.");
+    } catch (error) {
+      setMessage("security-message", error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $("copy-recovery-codes").addEventListener("click", async () => {
+    const button = $("copy-recovery-codes");
+    button.disabled = true;
+    try {
+      await copyText($("recovery-codes-list").textContent);
+      button.textContent = "کپی شد ✓";
+      setMessage("security-message", "کدها کپی شدند. آن‌ها را در Password Manager ذخیره کن.");
+      window.setTimeout(() => { button.textContent = "کپی کدها"; }, 1800);
+    } catch (error) {
+      setMessage("security-message", error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   $("copy-agent-result").addEventListener("click", async () => {
     const content = $("agent-result").textContent;
