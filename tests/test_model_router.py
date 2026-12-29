@@ -136,3 +136,54 @@ def test_provider_safe_diagnostic_code_rejects_untrusted_text():
     router.register(ModelSpec("groq", "test-model", frozenset({"general"}), unauthorized))
     with pytest.raises(RuntimeError, match="groq/test-model: UnsafeProviderError"):
         router.route(ModelRequest(task="general", prompt="Hello"))
+
+
+def test_model_router_rejects_oversized_task():
+    router = ModelRouter()
+    router.register(
+        ModelSpec("provider", "model", frozenset({"general"}), lambda _r: "ok")
+    )
+    with pytest.raises(ValueError, match="Task"):
+        router.route(ModelRequest(task="x" * 101, prompt="hello"))
+
+
+def test_model_router_rejects_oversized_prompt_and_system_prompt():
+    router = ModelRouter()
+    router.register(
+        ModelSpec("provider", "model", frozenset({"general"}), lambda _r: "ok")
+    )
+    with pytest.raises(ValueError, match="Prompt"):
+        router.route(ModelRequest(task="general", prompt="x" * 50_001))
+    with pytest.raises(ValueError, match="System prompt"):
+        router.route(
+            ModelRequest(task="general", prompt="hello", system_prompt="x" * 10_001)
+        )
+
+
+def test_model_router_enforces_combined_input_budget():
+    router = ModelRouter()
+    router.register(
+        ModelSpec("provider", "model", frozenset({"general"}), lambda _r: "ok")
+    )
+    history = tuple(
+        {"role": "user", "content": "x" * 20_000} for _ in range(5)
+    )
+    with pytest.raises(ValueError, match="Combined model input"):
+        router.route(
+            ModelRequest(
+                task="general",
+                prompt="hello",
+                history=history,
+            )
+        )
+
+
+def test_model_router_rejects_non_text_system_prompt():
+    router = ModelRouter()
+    router.register(
+        ModelSpec("provider", "model", frozenset({"general"}), lambda _r: "ok")
+    )
+    with pytest.raises(ValueError, match="System prompt"):
+        router.route(
+            ModelRequest(task="general", prompt="hello", system_prompt=None)
+        )
