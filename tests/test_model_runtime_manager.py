@@ -69,3 +69,45 @@ def test_unavailable_runtime_is_reported_without_crashing():
     result = ModelRuntimeManager(env, opener_factory=BrokenOpener).status()
     assert result["healthy"] == 0
     assert result["runtimes"][0]["status"] == "unavailable_or_invalid_response"
+
+
+
+def test_rejects_more_than_eight_configured_runtimes():
+    ids = ",".join(f"RUNTIME_{index}" for index in range(9))
+    with pytest.raises(RuntimeConfigurationError, match="at most 8"):
+        ModelRuntimeManager({"CYPHER_RUNTIME_ENDPOINTS": ids}).configured()
+
+
+def test_oversized_runtime_response_is_reported_as_unavailable():
+    payload = b"x" * (64 * 1024 + 1)
+    env = {
+        "CYPHER_RUNTIME_ENDPOINTS": "LOCAL",
+        "CYPHER_RUNTIME_LOCAL_BASE_URL": "http://127.0.0.1:11434/v1",
+    }
+    manager = ModelRuntimeManager(
+        env,
+        opener_factory=lambda: FakeOpener(FakeResponse(payload)),
+    )
+    result = manager.status()
+    assert result["healthy"] == 0
+    assert result["runtimes"][0]["status"] == "unavailable_or_invalid_response"
+
+
+def test_invalid_json_runtime_response_is_reported_as_unavailable():
+    env = {
+        "CYPHER_RUNTIME_ENDPOINTS": "LOCAL",
+        "CYPHER_RUNTIME_LOCAL_BASE_URL": "http://127.0.0.1:11434/v1",
+    }
+    manager = ModelRuntimeManager(
+        env,
+        opener_factory=lambda: FakeOpener(FakeResponse(b"not-json")),
+    )
+    result = manager.status()
+    assert result["healthy"] == 0
+    assert result["runtimes"][0]["status"] == "unavailable_or_invalid_response"
+
+
+def test_runtime_redirect_handler_refuses_redirects():
+    from backend.app.model_runtime_manager import _NoRedirect
+
+    assert _NoRedirect().redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1/other") is None
