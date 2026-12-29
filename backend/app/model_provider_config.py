@@ -38,16 +38,9 @@ def build_model_router_from_env(
     values = os.environ if environ is None else environ
     router = ModelRouter()
     raw_ids = values.get("CYPHER_MODEL_PROVIDERS", "").strip()
-    # Cloud inference can incur charges. A credential alone must never
-    # activate a provider: Hugging Face is opt-in and requires an explicit
-    # enable flag. Explicit provider lists remain an owner-controlled choice.
-    hf_enabled = values.get("CYPHER_MODEL_HUGGINGFACE_ENABLED", "").strip().lower()
-    if (
-        not raw_ids
-        and hf_enabled in {"1", "true", "yes", "on"}
-        and values.get("HF_TOKEN", "").strip()
-    ):
-        raw_ids = "HUGGINGFACE"
+    # Hosted inference can incur charges. Hugging Face's token alone (or an
+    # ordinary provider opt-in) must never be treated as proof of free quota.
+    # Require a separate, explicit billing acknowledgement before registering it.
     if not raw_ids:
         return router
 
@@ -59,18 +52,31 @@ def build_model_router_from_env(
 
     for index, provider_id in enumerate(provider_ids):
         prefix = f"CYPHER_MODEL_{provider_id}_"
+        if provider_id == "HUGGINGFACE":
+            allow_paid = values.get(
+                "CYPHER_MODEL_HUGGINGFACE_ALLOW_PAID", ""
+            ).strip().lower()
+            if allow_paid not in {"1", "true", "yes", "on"}:
+                raise ModelProviderConfigError(
+                    "Hugging Face Inference Providers may incur charges; "
+                    "verify a no-cost quota or explicitly accept possible billing "
+                    "with CYPHER_MODEL_HUGGINGFACE_ALLOW_PAID=true."
+                )
         is_huggingface_default = provider_id == "HUGGINGFACE" and not values.get(prefix + "BASE_URL", "").strip()
         base_url = values.get(
             prefix + "BASE_URL",
-            "https://router.huggingface.co/v1" if is_huggingface_default else "",
+            "https://router.huggingface.co/v1" if is_huggingface_default
+            else "",
         ).strip()
         model_name = values.get(
             prefix + "NAME",
-            "deepseek-ai/DeepSeek-V4.1-Flash-1214" if is_huggingface_default else "",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1214" if is_huggingface_default
+            else "",
         ).strip()
         api_key_env = values.get(
             prefix + "API_KEY_ENV",
-            "HF_TOKEN" if is_huggingface_default else "",
+            "HF_TOKEN" if is_huggingface_default
+            else "",
         ).strip()
         raw_capabilities = values.get(
             prefix + "CAPABILITIES", "general,planning,coding,research"
