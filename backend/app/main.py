@@ -8,6 +8,7 @@ from typing import Annotated
 
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -65,7 +66,7 @@ async def enforce_owner_api_rate_limits(request: Request, call_next):
                 retry_after = None
             except (sqlite3.Error, OSError, ValueError):
                 # Do not silently disable protection when the limiter store fails.
-                return __import__("fastapi").responses.JSONResponse(
+                return JSONResponse(
                     status_code=503,
                     content={"detail": "Request protection is temporarily unavailable."},
                     headers={"Retry-After": "30"},
