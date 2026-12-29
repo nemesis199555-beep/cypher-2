@@ -165,6 +165,38 @@ The `model.runtime.status` agent tool requires the explicit `model.runtime.read`
 
 Authenticated expensive routes use persistent, owner-scoped SQLite rate limits: chat 10 requests/minute, synchronous agent runs 5/minute, background job submissions 10/minute, and recurring schedule creation 3/minute. Exhausted buckets return HTTP 429 with `Retry-After`. Login failures retain their separate account/IP throttling. Rate-limit keys are HMAC-derived; raw owner IDs are not stored.
 
+## Encrypted data-key rotation
+
+`CYPHER_MEMORY_KEY` protects encrypted memories, conversations, agent-job payloads/results/checkpoints, recurring schedule payloads, feedback notes, and encrypted SQLite backups. Replacing the secret without migrating these records makes them unreadable.
+
+The offline migration utility re-encrypts every supported encrypted database record with AES-256-GCM and preserves the existing per-record authenticated additional data (AAD). It runs a read-only preflight by default. An applying run creates and verifies a full encrypted backup with the old key first, then migrates all rows in one SQLite transaction; any authentication or schema error rolls the database transaction back.
+
+**Do not run the applying command while the API or any worker can access the database.** Stop all writers first. Do not send either key through chat, command-line arguments, logs, or source control. Supply the new random URL-safe base64 32-byte key only through a secure environment/secret manager as `CYPHER_MEMORY_NEW_KEY`.
+
+Read-only preflight:
+
+```bash
+python -m backend.app.memory_key_rotation --database /data/cypher.db
+```
+
+After reviewing the table counts and confirming a fresh, recoverable old-key backup exists, the offline applying command is:
+
+```bash
+python -m backend.app.memory_key_rotation \
+  --database /data/cypher.db \
+  --apply \
+  --backup-output /data/backups/pre-key-rotation.cypherbackup
+```
+
+Only after the command reports success:
+1. Change `CYPHER_MEMORY_KEY` to the new key in the deployment secret manager.
+2. Remove `CYPHER_MEMORY_NEW_KEY` from the environment.
+3. Restart the API and worker.
+4. Verify memory, conversation, queued-job, and feedback reads; then create and verify a new backup with the new active key.
+5. Keep the old key securely for as long as any pre-rotation backup must remain restorable. The migration does not rewrite existing backup files; each old backup still requires its original key.
+
+The command does not change deployment secrets, stop services, delete old backups, or execute itself against production. A failed migration leaves the database unchanged; the verified pre-migration backup is retained for recovery.
+
 ## Automated encrypted backups
 
 The always-on worker starts a backup scheduler alongside job processing. It creates an encrypted, authenticated SQLite snapshot immediately at worker startup and then every 24 hours by default. Each new backup is verified before retention runs. The scheduler retains the newest three verified backups by default and preserves corrupt/unreadable backup files for inspection. Files are stored with owner-only permissions in `/data/backups`, on the existing persistent Railway volume.
@@ -183,7 +215,7 @@ This is an early, testable MVP foundation rather than a finished production assi
 - A production host, domain, TLS termination, and persistent always-on deployment.
 - Real model-provider credentials and valid model IDs supplied by the owner.
 - More production tools and integrations; current agent tools are owner-scoped memory search/save plus optional Tavily web search.
-- Off-site backup replication. Encrypted local backup, verification, restore, and scheduled local retention are implemented; off-site replication still requires a separately configured storage provider. Staged JWT signing-key rotation is supported through the active and previous-key settings. Rotation of the separate `CYPHER_MEMORY_KEY` (which encrypts memories, conversations, queued job data, and backups) remains a distinct migration and must not be done by simply replacing the secret.
+- Off-site backup replication. Encrypted local backup, verification, restore, and scheduled local retention are implemented; off-site replication still requires a separately configured storage provider. Staged JWT signing-key rotation is supported through the active and previous-key settings. Offline, transactional migration tooling for `CYPHER_MEMORY_KEY` is implemented; the production key rotation itself remains an operator-controlled maintenance operation and has not been run.
 
 By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The Evolution Engine tools are registered only when `TAVILY_API_KEY` is configured; explicitly grant `evolution.research`, `evolution.propose`, and/or `evolution.read` in `CYPHER_AGENT_CAPABILITIES` to enable discovery, review-only proposals, and journal access. These capabilities never authorize code changes or deployment. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
 
@@ -204,7 +236,7 @@ docker compose ps
 docker compose logs -f api worker
 ```
 
-The Compose stack runs the API and worker as separate restartable services and shares the encrypted SQLite database through the `cypher_data` volume. Put a TLS reverse proxy in front of the API before exposing it to the public internet; do not expose an unauthenticated plain-HTTP deployment directly. Keep `.env` and encryption-key backups private. Losing `CYPHER_MEMORY_KEY` makes encrypted memories, conversations, and queued job data unreadable.
+The Compose stack runs the API and worker as separate restartable services and shares the encrypted SQLite database through the `cypher_data` volume. Put a TLS reverse proxy in front of the API before exposing it to the public internet; do not expose an unauthenticated plain-HTTP deployment directly. Keep `.env` and encryption-key backups private. Losing `CYPHER_MEMORY_KEY` makes encrypted memories, conversations, queued job data, feedback notes, and backups unreadable.
 
 
 ## Android APK
