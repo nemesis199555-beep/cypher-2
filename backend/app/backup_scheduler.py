@@ -42,7 +42,7 @@ class BackupScheduler:
             raise BackupError("A scheduled backup is already running.")
         try:
             self.backup_directory.mkdir(parents=True, exist_ok=True)
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
             destination = self.backup_directory / f"cypher-{stamp}.cypherbackup"
             result = create_backup(self.database_path, str(destination))
             verified = verify_backup(str(destination))
