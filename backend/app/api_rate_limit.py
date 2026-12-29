@@ -22,6 +22,7 @@ ROUTE_LIMITS = {
     ("POST", "/v1/agent/run"): RateLimit("agent-run", 5, 60),
     ("POST", "/v1/agent/jobs"): RateLimit("agent-jobs", 10, 60),
     ("POST", "/v1/agent/jobs/recurring"): RateLimit("agent-recurring", 3, 60),
+    ("POST", "/v1/auth/recovery-codes"): RateLimit("auth-recovery-codes", 3, 60),
 }
 
 
@@ -83,10 +84,8 @@ def consume_api_rate_limit(
 
         elapsed = current - int(row["window_started_at"])
         if elapsed < 0:
-            # Clock moved backwards: fail closed until the stored window expires.
-            retry_after = window_seconds
             db.commit()
-            return retry_after
+            return window_seconds
 
         attempts = int(row["attempts"])
         if attempts >= limit:
