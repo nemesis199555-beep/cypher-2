@@ -529,7 +529,7 @@
     $("recovery-codes-panel").classList.add("hidden");
     try {
       const result = await api("/v1/auth/recovery-codes", { method: "POST" });
-      $("recovery-codes-list").textContent = result.codes.join("\\n");
+      $("recovery-codes-list").textContent = result.codes.join("\n");
       $("recovery-codes-panel").classList.remove("hidden");
       setMessage("security-message", "۱۰ کد ساخته شد. همین حالا آن‌ها را در محل امن ذخیره کن؛ بعداً دوباره قابل نمایش نیستند.");
     } catch (error) {

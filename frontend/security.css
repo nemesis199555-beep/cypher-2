@@ -1,0 +1,28 @@
+/* Mobile navigation: keep every section reachable without horizontal scrolling. */
+@media (max-width: 850px) {
+  .nav-list {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 6px;
+  }
+  .nav-button {
+    flex: 1 1 auto;
+    white-space: normal;
+    text-align: center;
+    min-width: max-content;
+  }
+  .nav-button[data-view="security-view"] {
+    border-color: #514b83;
+    color: #dcd7ff;
+    background: #211f38;
+  }
+}
+#recovery-codes-list {
+  direction: ltr;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
