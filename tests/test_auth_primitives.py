@@ -1,7 +1,6 @@
 """Unit tests for CYPHER authentication primitives."""
-from datetime import timedelta
-
 import pytest
+import jwt
 
 from backend.app.auth import (
     create_access_token,
@@ -52,5 +51,49 @@ def test_token_rejects_wrong_secret(settings):
         access_token_minutes=20,
         database_path=":memory:",
     )
-    with pytest.raises(Exception):
+    with pytest.raises(jwt.InvalidTokenError):
         decode_access_token(token, wrong)
+
+
+def test_previous_signing_key_accepts_existing_token_during_rotation(settings):
+    old_token = create_access_token("user-123", settings)
+    rotated = Settings(
+        jwt_secret="new-active-signing-secret-long-enough-987654",
+        jwt_issuer=settings.jwt_issuer,
+        jwt_audience=settings.jwt_audience,
+        access_token_minutes=20,
+        database_path=":memory:",
+        jwt_previous_secrets=(settings.jwt_secret,),
+    )
+
+    assert decode_access_token(old_token, rotated)["sub"] == "user-123"
+
+
+def test_new_tokens_always_use_active_signing_key(settings):
+    rotated = Settings(
+        jwt_secret="new-active-signing-secret-long-enough-987654",
+        jwt_issuer=settings.jwt_issuer,
+        jwt_audience=settings.jwt_audience,
+        access_token_minutes=20,
+        database_path=":memory:",
+        jwt_previous_secrets=(settings.jwt_secret,),
+    )
+    token = create_access_token("user-123", rotated)
+
+    assert decode_access_token(token, rotated)["sub"] == "user-123"
+    with pytest.raises(jwt.InvalidTokenError):
+        decode_access_token(token, settings)
+
+
+def test_previous_key_removal_revokes_tokens_signed_by_old_key(settings):
+    old_token = create_access_token("user-123", settings)
+    rotated_without_grace = Settings(
+        jwt_secret="new-active-signing-secret-long-enough-987654",
+        jwt_issuer=settings.jwt_issuer,
+        jwt_audience=settings.jwt_audience,
+        access_token_minutes=20,
+        database_path=":memory:",
+    )
+
+    with pytest.raises(jwt.InvalidTokenError):
+        decode_access_token(old_token, rotated_without_grace)

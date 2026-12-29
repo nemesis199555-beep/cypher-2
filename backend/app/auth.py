@@ -38,15 +38,23 @@ def create_access_token(user_id: str, settings: Settings, token_version: int = 0
         "exp": now + timedelta(minutes=settings.access_token_minutes),
         "jti": str(uuid4()),
     }
+    # New tokens are always signed with the active key, never a previous key.
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
 def decode_access_token(token: str, settings: Settings) -> dict:
-    return jwt.decode(
-        token,
-        settings.jwt_secret,
-        algorithms=["HS256"],
-        issuer=settings.jwt_issuer,
-        audience=settings.jwt_audience,
-        options={"require": ["sub", "iss", "aud", "iat", "nbf", "exp", "jti"]},
-    )
+    """Verify with the active key, then explicitly configured grace-period keys."""
+    last_error = None
+    for secret in (settings.jwt_secret, *settings.jwt_previous_secrets):
+        try:
+            return jwt.decode(
+                token,
+                secret,
+                algorithms=["HS256"],
+                issuer=settings.jwt_issuer,
+                audience=settings.jwt_audience,
+                options={"require": ["sub", "iss", "aud", "iat", "nbf", "exp", "jti"]},
+            )
+        except jwt.InvalidTokenError as exc:
+            last_error = exc
+    raise last_error or jwt.InvalidTokenError("Invalid access token.")

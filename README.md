@@ -68,7 +68,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Set a unique `JWT_SECRET` of at least 32 characters.
+Set a unique `JWT_SECRET` of at least 32 characters. New access tokens are always signed with this active key. During a planned JWT signing-key rotation, set `JWT_PREVIOUS_SECRETS` to a comma-separated list of old random keys (each at least 32 characters) so existing short-lived tokens remain valid during the grace period. After the maximum access-token lifetime (default 20 minutes) plus clock-skew allowance, remove the old keys. Never keep previous keys indefinitely. Do not reuse the JWT signing key as the memory encryption key.
 
 Generate the memory encryption key using:
 
@@ -183,7 +183,7 @@ This is an early, testable MVP foundation rather than a finished production assi
 - A production host, domain, TLS termination, and persistent always-on deployment.
 - Real model-provider credentials and valid model IDs supplied by the owner.
 - More production tools and integrations; current agent tools are owner-scoped memory search/save plus optional Tavily web search.
-- Account recovery flows, key rotation, and off-site backup replication. Encrypted local backup, verification, restore, and scheduled local retention are implemented; off-site replication still requires a separately configured storage provider.
+- Off-site backup replication. Encrypted local backup, verification, restore, and scheduled local retention are implemented; off-site replication still requires a separately configured storage provider. Staged JWT signing-key rotation is supported through the active and previous-key settings. Rotation of the separate `CYPHER_MEMORY_KEY` (which encrypts memories, conversations, queued job data, and backups) remains a distinct migration and must not be done by simply replacing the secret.
 
 By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The Evolution Engine tools are registered only when `TAVILY_API_KEY` is configured; explicitly grant `evolution.research`, `evolution.propose`, and/or `evolution.read` in `CYPHER_AGENT_CAPABILITIES` to enable discovery, review-only proposals, and journal access. These capabilities never authorize code changes or deployment. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
 
