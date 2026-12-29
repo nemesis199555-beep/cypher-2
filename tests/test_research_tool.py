@@ -86,3 +86,72 @@ def test_tavily_hides_http_error_body(monkeypatch):
     with pytest.raises(RuntimeError, match="HTTP 401") as error:
         TavilySearchAdapter(api_key_env="TAVILY_TEST_KEY")({"query": "hello"})
     assert "private provider response" not in str(error.value)
+
+
+def test_free_research_uses_arxiv_and_github_without_credentials(monkeypatch):
+    from backend.app.research_tool import FreeResearchAdapter
+
+    atom = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><id>https://arxiv.org/abs/2601.01234</id><title>Agent evaluation</title>
+      <summary>Methods for evaluating autonomous agents.</summary></entry></feed>"""
+    github = json.dumps({"items": [{
+        "full_name": "example/agent-project",
+        "html_url": "https://github.com/example/agent-project",
+        "description": "An open agent project",
+        "language": "Python",
+        "stargazers_count": 123,
+    }]}).encode()
+    calls = []
+
+    def fake_urlopen(request, timeout):
+        calls.append((request.full_url, dict(request.header_items()), timeout))
+        return FakeResponse(atom if "arxiv" in request.full_url else github)
+
+    monkeypatch.setattr("backend.app.research_tool.urlopen", fake_urlopen)
+    results = FreeResearchAdapter()({
+        "query": "autonomous agent evaluation",
+        "topic": "general",
+        "max_results": 5,
+    })
+
+    assert len(calls) == 2
+    assert len(results) == 2
+    assert results[0]["url"] == "https://arxiv.org/abs/2601.01234"
+    assert results[1]["url"] == "https://github.com/example/agent-project"
+    assert all(item["content"] for item in results)
+
+
+def test_free_research_keeps_partial_results_when_one_source_is_unavailable(monkeypatch):
+    from io import BytesIO
+    from urllib.error import HTTPError
+    from backend.app.research_tool import FreeResearchAdapter
+
+    github = json.dumps({"items": [{
+        "full_name": "example/agent-project",
+        "html_url": "https://github.com/example/agent-project",
+        "description": "An open agent project",
+        "language": "Python",
+        "stargazers_count": 123,
+    }]}).encode()
+
+    def fake_urlopen(request, timeout):
+        if "arxiv" in request.full_url:
+            raise HTTPError(request.full_url, 503, "Unavailable", {}, BytesIO(b"private"))
+        return FakeResponse(github)
+
+    monkeypatch.setattr("backend.app.research_tool.urlopen", fake_urlopen)
+    results = FreeResearchAdapter()({"query": "agent", "max_results": 3})
+    assert len(results) == 1
+    assert results[0]["url"].startswith("https://github.com/")
+
+
+def test_free_research_validates_query_topic_and_result_limit():
+    from backend.app.research_tool import FreeResearchAdapter
+
+    adapter = FreeResearchAdapter()
+    with pytest.raises(ValueError):
+        adapter({"query": " "})
+    with pytest.raises(ValueError):
+        adapter({"query": "hello", "topic": "news"})
+    with pytest.raises(ValueError):
+        adapter({"query": "hello", "max_results": True})

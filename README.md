@@ -138,7 +138,7 @@ This is an early, testable MVP foundation rather than a finished production assi
 - A signed release APK and private signing-key management.
 - A production host, domain, TLS termination, and persistent always-on deployment.
 - Real model-provider credentials and valid model IDs supplied by the owner.
-- More production tools and integrations; current agent tools are owner-scoped memory search/save plus optional Tavily web search.
+- More production tools and integrations; current agent tools include owner-scoped memory search/save, a keyless technical-research fallback (public arXiv and GitHub APIs), and optional Tavily web search for broader general/news/finance coverage.
 - API rate limiting, account recovery flows, key rotation, and automated off-site backup scheduling/retention. Encrypted local backup, verification, and restore are implemented; recurring scheduling still requires production load testing and monitoring.
 
 By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The Evolution Engine tools are registered only when `TAVILY_API_KEY` is configured; explicitly grant `evolution.research`, `evolution.propose`, and/or `evolution.read` in `CYPHER_AGENT_CAPABILITIES` to enable discovery, review-only proposals, and journal access. These capabilities never authorize code changes or deployment. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
