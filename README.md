@@ -132,14 +132,29 @@ CYPHER_AGENT_CAPABILITIES=memory.read,model.runtime.read
 
 The `model.runtime.status` agent tool requires the explicit `model.runtime.read` capability. Runtime URLs are configuration-only (never supplied by the model or an agent goal), restricted to HTTP loopback hosts, and queried with short timeouts, redirect refusal, and a 64 KiB response limit. The `/v1/models` endpoint is supported by current Ollama and llama.cpp OpenAI-compatible servers. If CYPHER runs in a cloud container, `127.0.0.1` means that container—not the owner's Android phone or another computer. Do not expose an unauthenticated inference server to the public internet.
 
-## API request throttling\n\nAuthenticated expensive routes use persistent, owner-scoped SQLite rate limits: chat 10 requests/minute, synchronous agent runs 5/minute, background job submissions 10/minute, and recurring schedule creation 3/minute. Exhausted buckets return HTTP 429 with `Retry-After`. Login failures retain their separate account/IP throttling. Rate-limit keys are HMAC-derived; raw owner IDs are not stored.\n\n## Current limitations
+## API request throttling
+
+Authenticated expensive routes use persistent, owner-scoped SQLite rate limits: chat 10 requests/minute, synchronous agent runs 5/minute, background job submissions 10/minute, and recurring schedule creation 3/minute. Exhausted buckets return HTTP 429 with `Retry-After`. Login failures retain their separate account/IP throttling. Rate-limit keys are HMAC-derived; raw owner IDs are not stored.
+
+## Automated encrypted backups
+
+The always-on worker starts a backup scheduler alongside job processing. It creates an encrypted, authenticated SQLite snapshot immediately at worker startup and then every 24 hours by default. Each new backup is verified before retention runs. The scheduler retains the newest three verified backups by default and preserves corrupt/unreadable backup files for inspection. Files are stored with owner-only permissions in `/data/backups`, on the existing persistent Railway volume.
+
+Configuration:
+- `CYPHER_BACKUP_DIRECTORY` — backup directory (default `/data/backups`).
+- `CYPHER_BACKUP_INTERVAL_SECONDS` — interval, minimum 60 seconds (default `86400`).
+- `CYPHER_BACKUP_RETENTION_COUNT` — number of verified backups to retain (minimum 2; default `3`).
+
+These are same-volume backups, not off-site disaster recovery. They protect against some database-level failures but do not protect against loss of the Railway volume/account or a regional incident. Keep a separately encrypted copy off-host and test restores periodically. No paid object-storage provider is configured.
+
+
 
 This is an early, testable MVP foundation rather than a finished production assistant. Remaining work includes:
 - A signed release APK and private signing-key management.
 - A production host, domain, TLS termination, and persistent always-on deployment.
 - Real model-provider credentials and valid model IDs supplied by the owner.
 - More production tools and integrations; current agent tools are owner-scoped memory search/save plus optional Tavily web search.
-- Account recovery flows, key rotation, and automated off-site backup scheduling/retention. Encrypted local backup, verification, and restore are implemented; recurring scheduling still requires production load testing and monitoring.
+- Account recovery flows, key rotation, and off-site backup replication. Encrypted local backup, verification, restore, and scheduled local retention are implemented; off-site replication still requires a separately configured storage provider.
 
 By default, `CYPHER_AGENT_CAPABILITIES` grants only `memory.read`; add `memory.write` explicitly to permit autonomous memory creation. Add `web.search` only when `TAVILY_API_KEY` is configured and web research is wanted. The Evolution Engine tools are registered only when `TAVILY_API_KEY` is configured; explicitly grant `evolution.research`, `evolution.propose`, and/or `evolution.read` in `CYPHER_AGENT_CAPABILITIES` to enable discovery, review-only proposals, and journal access. These capabilities never authorize code changes or deployment. The owner controls the product direction. Each module must be configured, reviewed, and tested before production deployment.
 
