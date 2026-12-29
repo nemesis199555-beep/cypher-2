@@ -3,7 +3,14 @@ import json
 import os
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from .http import safe_urlopen
+
+
+def urlopen(request, timeout):
+    """Compatibility seam backed by redirect-blocking transport."""
+    return safe_urlopen(request, timeout=timeout)
 
 from ..model_router import ModelRequest
 from .openai_compatible import ProviderConfigurationError
