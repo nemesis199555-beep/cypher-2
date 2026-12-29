@@ -6,13 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import main
-from backend.app.api_rate_limit import consume_api_rate_limit
+from backend.app.api_rate_limit import consume_api_rate_limit, initialize_api_rate_limits
 from backend.app.config import Settings
 
 
 def test_rate_limit_is_atomic_scoped_and_expires(tmp_path):
     path = str(tmp_path / "limits.sqlite3")
     secret = "test-secret"
+    initialize_api_rate_limits(path)
     assert consume_api_rate_limit(path, "owner-a", "chat", 2, 60, secret, now=100) is None
     assert consume_api_rate_limit(path, "owner-a", "chat", 2, 60, secret, now=101) is None
     assert consume_api_rate_limit(path, "owner-a", "chat", 2, 60, secret, now=102) == 58
