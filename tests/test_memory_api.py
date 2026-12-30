@@ -85,3 +85,41 @@ def test_memory_validation_errors_are_client_errors(client):
         json={"content": "", "tags": []},
     )
     assert response.status_code == 422
+
+
+def test_memory_update_endpoint_is_authenticated_and_owner_scoped(client):
+    created = client.post(
+        "/v1/memory",
+        headers={"X-Owner": "owner-a"},
+        json={"content": "Original memory", "tags": ["old"]},
+    )
+    memory_id = created.json()["memory_id"]
+    updated = client.put(
+        f"/v1/memory/{memory_id}",
+        headers={"X-Owner": "owner-a"},
+        json={"content": "Corrected memory", "tags": ["current"]},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["content"] == "Corrected memory"
+    assert updated.json()["tags"] == ["current"]
+    assert client.put(
+        f"/v1/memory/{memory_id}",
+        headers={"X-Owner": "owner-b"},
+        json={"content": "Attempted takeover", "tags": []},
+    ).status_code == 404
+    assert client.get(
+        f"/v1/memory/{memory_id}", headers={"X-Owner": "owner-a"}
+    ).json()["content"] == "Corrected memory"
+
+
+def test_memory_update_rejects_invalid_payload(client):
+    created = client.post(
+        "/v1/memory", headers={"X-Owner": "owner-a"},
+        json={"content": "Original", "tags": []},
+    )
+    response = client.put(
+        f"/v1/memory/{created.json()['memory_id']}",
+        headers={"X-Owner": "owner-a"},
+        json={"content": "", "tags": []},
+    )
+    assert response.status_code == 422
