@@ -664,6 +664,51 @@
     }
   });
 
+  $("review-memory-lifecycle").addEventListener("click", async () => {
+    const list = $("memory-lifecycle-list");
+    list.replaceChildren();
+    setMessage("memory-message", "در حال بررسی سن و تاریخ انقضای حافظه‌ها...");
+    try {
+      const result = await api("/v1/memory/lifecycle-review?stale_after_days=180&expiring_within_days=30&limit=50");
+      if (!result.items.length) {
+        setMessage("memory-message", "حافظهٔ قدیمی یا نزدیک به انقضا پیدا نشد.");
+        return;
+      }
+      result.items.forEach((candidate) => {
+        const card = document.createElement("article");
+        card.className = "item-card";
+        const heading = document.createElement("strong");
+        heading.textContent = candidate.reason === "expiring_soon"
+          ? "نزدیک به انقضا · " + candidate.days_remaining + " روز باقی‌مانده"
+          : "احتمالاً قدیمی · " + candidate.age_days + " روز از ثبت";
+        const body = document.createElement("p");
+        body.textContent = candidate.record.content;
+        const meta = document.createElement("small");
+        meta.textContent = (candidate.record.tags || []).join(" · ") +
+          " | ثبت: " + new Date(candidate.record.created_at).toLocaleDateString("fa-IR");
+        const edit = document.createElement("button");
+        edit.className = "ghost-button";
+        edit.type = "button";
+        edit.textContent = "بازبینی و ویرایش";
+        edit.addEventListener("click", async () => {
+          await loadMemories();
+          $("memory-query").value = "";
+          await loadMemories();
+          const target = [...$("memory-list").querySelectorAll(".item-card")]
+            .find((node) => node.textContent.includes(candidate.record.content));
+          const editButton = target?.querySelector("button");
+          if (editButton) editButton.click();
+          else setMessage("memory-message", "حافظه بارگذاری شد؛ از فهرست آن را ویرایش کن.");
+        });
+        card.append(heading, body, meta, edit);
+        list.append(card);
+      });
+      setMessage("memory-message", "بازبینی انجام شد؛ هیچ خاطره‌ای حذف یا تغییر نکرد.");
+    } catch (error) {
+      setMessage("memory-message", error.message, true);
+    }
+  });
+
   async function loadMemories() {
     setMessage("memory-message", "در حال بارگذاری...");
     const query = $("memory-query").value.trim();
