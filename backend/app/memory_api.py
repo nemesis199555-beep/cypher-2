@@ -1,6 +1,6 @@
 """Authenticated HTTP API for CYPHER's encrypted personal memory."""
 from datetime import datetime
-from typing import Callable
+from typing import Callable, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -11,6 +11,16 @@ from .memory_store import EncryptedMemoryStore, MemoryConfigurationError
 class MemoryUpdateRequest(BaseModel):
     content: str = Field(min_length=1, max_length=EncryptedMemoryStore.MAX_CONTENT_CHARS)
     tags: list[str] = Field(default_factory=list, max_length=EncryptedMemoryStore.MAX_TAGS)
+
+
+class MemoryAdaptationPreviewRequest(BaseModel):
+    content: str = Field(min_length=8, max_length=EncryptedMemoryStore.MAX_CONTENT_CHARS)
+    tags: list[str] = Field(default_factory=list, max_length=EncryptedMemoryStore.MAX_TAGS)
+
+
+class MemoryAdaptationApplyRequest(MemoryAdaptationPreviewRequest):
+    action: Literal["save_new", "replace"]
+    memory_id: str | None = Field(default=None, max_length=64)
 
 
 class MemoryCreateRequest(BaseModel):
@@ -68,6 +78,53 @@ def create_memory_router(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         return {"items": [_serialize(record) for record in records]}
+
+    @router.post("/adaptation-preview")
+    def preview_memory_adaptation(
+        request: MemoryAdaptationPreviewRequest,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        if _contains_sensitive_memory(request.content):
+            raise HTTPException(status_code=422, detail="This content may contain sensitive information and cannot be proposed for memory.")
+        store = store_for_request()
+        try:
+            matches = store.search_relevant(
+                owner_id,
+                query=request.content + " " + " ".join(request.tags),
+                limit=5,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return {
+            "candidate": {"content": request.content, "tags": request.tags},
+            "matches": [_serialize(record) for record in matches],
+            "message": "Suggestions only. No memory has been changed.",
+        }
+
+    @router.post("/adaptation-apply")
+    def apply_memory_adaptation(
+        request: MemoryAdaptationApplyRequest,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        if _contains_sensitive_memory(request.content):
+            raise HTTPException(status_code=422, detail="This content may contain sensitive information and cannot be saved.")
+        store = store_for_request()
+        try:
+            if request.action == "save_new":
+                if request.memory_id is not None:
+                    raise HTTPException(status_code=422, detail="memory_id must be omitted when saving a new memory.")
+                record = store.add(owner_id, request.content, tags=request.tags)
+            else:
+                if not request.memory_id:
+                    raise HTTPException(status_code=422, detail="memory_id is required when replacing a memory.")
+                record = store.update(
+                    owner_id, request.memory_id, request.content, tags=request.tags
+                )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        if record is None:
+            raise HTTPException(status_code=404, detail="Memory not found.")
+        return {"action": request.action, "record": _serialize(record)}
 
     @router.get("/lifecycle-review")
     def review_memory_lifecycle(
@@ -169,3 +226,15 @@ def _serialize(record) -> dict:
         "created_at": record.created_at,
         "expires_at": record.expires_at,
     }
+
+
+def _contains_sensitive_memory(value: str) -> bool:
+    import re
+    sensitive = re.compile(
+        r"(password|passphrase|api[ _-]?key|access[ _-]?token|secret|"
+        r"private[ _-]?key|otp|one[ -]?time[ -]?code|"
+        r"رمز عبور|گذرواژه|کلید خصوصی|توکن|کد تأیید|کد تایید|"
+        r"بیماری|تشخیص پزشکی|دارو|سابقه پزشکی|شماره کارت|شماره حساب|cvv|کد ملی)",
+        re.IGNORECASE,
+    )
+    return bool(sensitive.search(value))
