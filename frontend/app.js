@@ -650,11 +650,64 @@
         text.textContent = item.content;
         const meta = document.createElement("small");
         meta.textContent = (item.tags || []).join(" · ") + "  |  " + new Date(item.created_at).toLocaleString("fa-IR");
+        const edit = document.createElement("button");
+        edit.className = "ghost-button";
+        edit.type = "button";
+        edit.textContent = "ویرایش";
+        edit.addEventListener("click", () => {
+          if (card.querySelector(".memory-editor")) return;
+          const editor = document.createElement("div");
+          editor.className = "memory-editor stack-form compact-form";
+          const contentInput = document.createElement("textarea");
+          contentInput.rows = 3;
+          contentInput.maxLength = 16000;
+          contentInput.value = item.content;
+          contentInput.setAttribute("aria-label", "متن حافظه");
+          const tagsInput = document.createElement("input");
+          tagsInput.type = "text";
+          tagsInput.maxLength = 240;
+          tagsInput.value = (item.tags || []).join(", ");
+          tagsInput.setAttribute("aria-label", "برچسب‌ها");
+          const save = document.createElement("button");
+          save.className = "primary-button";
+          save.type = "button";
+          save.textContent = "ذخیره تغییرات";
+          const cancel = document.createElement("button");
+          cancel.className = "ghost-button";
+          cancel.type = "button";
+          cancel.textContent = "لغو";
+          cancel.addEventListener("click", () => editor.remove());
+          save.addEventListener("click", async () => {
+            const updatedContent = contentInput.value.trim();
+            const updatedTags = tagsInput.value.split(",").map((value) => value.trim()).filter(Boolean);
+            if (!updatedContent) {
+              setMessage("memory-message", "متن حافظه نمی‌تواند خالی باشد.", true);
+              return;
+            }
+            save.disabled = true;
+            try {
+              await api("/v1/memory/" + encodeURIComponent(item.memory_id), {
+                method: "PUT",
+                body: JSON.stringify({ content: updatedContent, tags: updatedTags }),
+              });
+              setMessage("memory-message", "حافظه با موفقیت به‌روزرسانی شد.");
+              await loadMemories();
+            } catch (error) {
+              setMessage("memory-message", error.message, true);
+            } finally {
+              save.disabled = false;
+            }
+          });
+          editor.append(contentInput, tagsInput, save, cancel);
+          card.append(editor);
+          contentInput.focus();
+        });
         const remove = document.createElement("button");
         remove.className = "ghost-button";
         remove.type = "button";
         remove.textContent = "حذف";
         remove.addEventListener("click", async () => {
+          if (!window.confirm("این مورد از حافظه حذف شود؟")) return;
           try {
             await api("/v1/memory/" + encodeURIComponent(item.memory_id), { method: "DELETE" });
             card.remove();
@@ -662,7 +715,7 @@
             setMessage("memory-message", error.message, true);
           }
         });
-        card.append(text, meta, remove);
+        card.append(text, meta, edit, remove);
         list.append(card);
       });
       setMessage("memory-message", "");
