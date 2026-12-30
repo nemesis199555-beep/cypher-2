@@ -290,22 +290,24 @@ class EncryptedMemoryStore:
         }
         negations = {"not", "no", "never", "without", "نمی", "نیست", "نبود", "ندارد", "نکن", "نه"}
 
-        def tokens(record: MemoryRecord) -> set[str]:
+        def tokens(record: MemoryRecord) -> tuple[set[str], bool]:
             import re
-            return {
+            raw = {
                 token.casefold()
-                for token in re.findall(r"[^W_]+", record.content, flags=re.UNICODE)
-                if len(token) > 1 and token.casefold() not in stop_words
+                for token in re.findall(r"[^\W_]+", record.content, flags=re.UNICODE)
+                if len(token) > 1
             }
+            return raw - stop_words - negations, bool(raw & negations)
 
-        token_sets = [tokens(record) for record in records]
+        analyzed = [tokens(record) for record in records]
+        token_sets = [item[0] for item in analyzed]
         suggestions = []
         for left_index, left in enumerate(records):
             left_terms = token_sets[left_index]
             if len(left_terms) < 2:
                 continue
             left_tags = set(left.tags)
-            left_negative = bool(left_terms & negations)
+            left_negative = analyzed[left_index][1]
             for right_index in range(left_index + 1, len(records)):
                 right = records[right_index]
                 right_terms = token_sets[right_index]
@@ -318,7 +320,7 @@ class EncryptedMemoryStore:
                     1, len(left_tags | set(right.tags))
                 )
                 score = min(1.0, 0.85 * similarity + 0.15 * tag_similarity)
-                right_negative = bool(right_terms & negations)
+                right_negative = analyzed[right_index][1]
                 if similarity >= 0.80 and left_negative != right_negative:
                     relation = "possible_conflict"
                 elif similarity >= 0.72:
