@@ -254,10 +254,26 @@ def build_project_audit(
     ))
 
     provider_ids = [
-        item.strip()
+        item.strip().upper()
         for item in os.getenv("CYPHER_MODEL_PROVIDERS", "").split(",")
         if item.strip()
     ]
+    model_providers = []
+    for provider_id in provider_ids:
+        prefix = f"CYPHER_MODEL_{provider_id}_"
+        key_env = os.getenv(prefix + "API_KEY_ENV", "").strip()
+        model_providers.append({
+            "provider": provider_id.lower(),
+            "model_configured": bool(os.getenv(prefix + "NAME", "").strip()),
+            "capabilities": sorted({
+                item.strip().lower()
+                for item in os.getenv(prefix + "CAPABILITIES", "").split(",")
+                if item.strip()
+            }),
+            "credential_env_configured": bool(key_env),
+            "credential_present": bool(os.getenv(key_env, "").strip()) if key_env else False,
+            "base_url_configured": bool(os.getenv(prefix + "BASE_URL", "").strip()),
+        })
     revision = next(
         (
             os.getenv(name, "").strip()
@@ -286,6 +302,7 @@ def build_project_audit(
             "database_path_configured": bool(database_path),
             "model_provider_configuration_declared": bool(provider_ids),
             "declared_model_provider_count": len(provider_ids),
+            "model_providers": model_providers,
             "tavily_key_present": tavily_key_present,
             "granted_capabilities": sorted(granted),
         },
