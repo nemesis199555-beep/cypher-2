@@ -54,6 +54,14 @@ def test_audit_distinguishes_source_presence_from_runtime_configuration(tmp_path
     assert _component(report, "web_research")["status"] == "configured_candidate"
     assert report["worker"]["status"] == "healthy"
     assert report["runtime"]["model_provider_configuration_declared"] is True
+    assert report["runtime"]["model_providers"] == [{
+        "provider": "groq",
+        "model_configured": False,
+        "capabilities": [],
+        "credential_env_configured": False,
+        "credential_present": False,
+        "base_url_configured": False,
+    }]
     assert report["safety"]["external_requests_made"] is False
     assert report["safety"]["secret_values_returned"] is False
     assert "do-not-return-this-secret" not in json.dumps(report)
@@ -123,3 +131,25 @@ def test_authenticated_self_audit_endpoint_returns_sanitized_inventory(
 
         anonymous = client.get("/v1/system/self-audit")
         assert anonymous.status_code == 401
+
+
+def test_audit_reports_model_readiness_without_exposing_credentials(tmp_path, monkeypatch):
+    monkeypatch.setenv("CYPHER_MODEL_PROVIDERS", "GROQ")
+    monkeypatch.setenv("CYPHER_MODEL_GROQ_NAME", "openai/gpt-oss-20b")
+    monkeypatch.setenv("CYPHER_MODEL_GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setenv("CYPHER_MODEL_GROQ_API_KEY_ENV", "GROQ_API_KEY")
+    monkeypatch.setenv("CYPHER_MODEL_GROQ_CAPABILITIES", "general,planning")
+    monkeypatch.setenv("GROQ_API_KEY", "never-return-this-secret")
+
+    report = build_project_audit(project_root=tmp_path)
+    provider = report["runtime"]["model_providers"][0]
+
+    assert provider == {
+        "provider": "groq",
+        "model_configured": True,
+        "capabilities": ["general", "planning"],
+        "credential_env_configured": True,
+        "credential_present": True,
+        "base_url_configured": True,
+    }
+    assert "never-return-this-secret" not in json.dumps(report)
