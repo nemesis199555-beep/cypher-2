@@ -213,11 +213,7 @@ class EncryptedMemoryStore:
             }
 
         query_terms = terms(query)
-        records = self.search(owner_id, limit=self.MAX_SCAN_ROWS if self.MAX_SCAN_ROWS <= 100 else 100)
-        # search() intentionally caps its public result limit at 100; retrieve a
-        # bounded recent window directly for ranking larger memory collections.
-        if len(records) < limit:
-            return records[:limit]
+                records = self.search(owner_id, limit=100)
         if not query_terms:
             return records[:limit]
 
