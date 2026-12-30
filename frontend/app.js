@@ -343,6 +343,7 @@
       const conversation = await api("/v1/chat/" + encodeURIComponent(state.conversationId));
       $("chat-history").replaceChildren();
       conversation.messages.forEach((message) => addBubble(message.role, message.content, "", message.role === "assistant" ? { conversation_id: state.conversationId, response_hash: message.response_hash } : null));
+      $("summarize-chat").disabled = conversation.messages.length < 2;
     } catch (error) {
       if (error.message.includes("Conversation not found")) {
         state.conversationId = null;
@@ -358,7 +359,60 @@
     state.conversationId = null;
     sessionStorage.removeItem("cypher_conversation_id");
     showEmptyChat();
+    $("summarize-chat").disabled = true;
+    $("chat-summary-panel").hidden = true;
+    $("chat-summary-text").value = "";
     setMessage("chat-message", "گفتگوی جدید آماده است.");
+  });
+
+  $("summarize-chat").addEventListener("click", async () => {
+    if (!state.conversationId) return;
+    const button = $("summarize-chat");
+    const save = $("save-chat-summary");
+    button.disabled = true;
+    setMessage("chat-message", "در حال تهیهٔ پیش‌نمایش خلاصه...");
+    try {
+      const result = await api("/v1/chat/" + encodeURIComponent(state.conversationId) + "/summary", { method: "POST" });
+      $("chat-summary-text").value = result.summary;
+      $("chat-summary-panel").hidden = false;
+      save.disabled = !result.safe_to_save;
+      $("chat-summary-status").textContent = result.safe_to_save
+        ? "این فقط پیش‌نمایش است؛ تا وقتی تأیید نکنی چیزی در حافظه ذخیره نمی‌شود."
+        : "خلاصه شامل دادهٔ حساس شناسایی‌شده است؛ آن را ویرایش کن و اطلاعات حساس را حذف کن.";
+      $("chat-summary-panel").dataset.safeToSave = result.safe_to_save ? "true" : "false";
+      setMessage("chat-message", "");
+    } catch (error) {
+      setMessage("chat-message", error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $("save-chat-summary").addEventListener("click", async () => {
+    if (!state.conversationId) return;
+    const summary = $("chat-summary-text").value.trim();
+    if (summary.length < 8) {
+      $("chat-summary-status").textContent = "خلاصه باید حداقل ۸ نویسه داشته باشد.";
+      return;
+    }
+    const button = $("save-chat-summary");
+    button.disabled = true;
+    try {
+      const result = await api("/v1/chat/" + encodeURIComponent(state.conversationId) + "/summary/save", {
+        method: "POST", body: JSON.stringify({ summary })
+      });
+      $("chat-summary-panel").hidden = true;
+      setMessage("chat-message", result.saved ? "خلاصه با تأیید تو در حافظهٔ رمزگذاری‌شده ذخیره شد." : "این خلاصه قبلاً ذخیره شده بود.");
+    } catch (error) {
+      $("chat-summary-status").textContent = error.message;
+      button.disabled = false;
+    }
+  });
+
+  $("cancel-chat-summary").addEventListener("click", () => {
+    $("chat-summary-panel").hidden = true;
+    $("chat-summary-text").value = "";
+    $("save-chat-summary").disabled = false;
   });
 
   function addBubble(role, content, meta = "", feedbackInfo = null) {
@@ -471,6 +525,7 @@
       addBubble("assistant", result.content, result.provider + " · " + result.model, { conversation_id: result.conversation_id, response_hash: result.response_hash });
       setMessage("chat-message", result.memory_saved ? "این مورد با اجازهٔ تو در حافظه ذخیره شد." : "");
       $("chat-remember").checked = false;
+      $("summarize-chat").disabled = false;
     } catch (error) {
       addBubble("assistant", error.message, "خطا");
       setMessage("chat-message", error.message, true);
