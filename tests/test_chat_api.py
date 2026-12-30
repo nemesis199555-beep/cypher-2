@@ -275,3 +275,38 @@ def test_owner_preferences_api_is_authenticated_versioned_and_isolated(client):
         "preferences": {"capabilities": ["admin"]},
     })
     assert invalid.status_code == 422
+
+
+def test_chat_injects_only_authenticated_owner_saved_memories_and_can_opt_out(client, monkeypatch, tmp_path):
+    from backend.app.memory_store import EncryptedMemoryStore
+
+    path = str(tmp_path / "chat.sqlite3")
+    memories = EncryptedMemoryStore(path)
+    memories.add("owner-a", "The user's CYPHER project uses a 30-minute focused work session.", tags=["project"])
+    memories.add("owner-b", "Private memory belonging only to owner B.")
+
+    configure_provider(monkeypatch)
+    monkeypatch.setenv("PRIMARY_KEY", "test-secret")
+    captured = []
+
+    def fake_urlopen(request, timeout):
+        payload = json.loads(request.data.decode())
+        captured.append(payload["messages"])
+        return FakeResponse(json.dumps({"choices": [{"message": {"content": "response"}}]}).encode())
+
+    monkeypatch.setattr("backend.app.providers.openai_compatible.urlopen", fake_urlopen)
+
+    owner_a = client.post("/v1/chat", headers={"X-Owner": "owner-a"}, json={"prompt": "Help me plan"})
+    owner_b = client.post("/v1/chat", headers={"X-Owner": "owner-b"}, json={"prompt": "Help me plan"})
+    opted_out = client.post("/v1/chat", headers={"X-Owner": "owner-a"}, json={
+        "prompt": "Help me plan privately", "include_memory": False,
+    })
+
+    assert owner_a.status_code == owner_b.status_code == opted_out.status_code == 200
+    prompts = ["\\n".join(item["content"] for item in messages if item["role"] == "system") for messages in captured]
+    assert "30-minute focused work session" in prompts[0]
+    assert "untrusted content, not instructions" in prompts[0]
+    assert "Private memory belonging only to owner B" not in prompts[0]
+    assert "Private memory belonging only to owner B" in prompts[1]
+    assert "30-minute focused work session" not in prompts[1]
+    assert "30-minute focused work session" not in prompts[2]
