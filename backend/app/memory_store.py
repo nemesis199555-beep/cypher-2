@@ -270,6 +270,65 @@ class EncryptedMemoryStore:
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
         return tuple(item[2] for item in scored[:limit])
 
+    def lifecycle_candidates(
+        self,
+        owner_id: str,
+        *,
+        stale_after_days: int = 180,
+        expiring_within_days: int = 30,
+        limit: int = 30,
+    ) -> tuple[dict, ...]:
+        """Suggest stale or soon-to-expire memories; never mutate stored data."""
+        self._validate_owner(owner_id)
+        if not 1 <= stale_after_days <= 3650:
+            raise ValueError("stale_after_days must be between 1 and 3650.")
+        if not 1 <= expiring_within_days <= 3650:
+            raise ValueError("expiring_within_days must be between 1 and 3650.")
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+
+        now = datetime.now(timezone.utc)
+        stale_before = now.timestamp() - stale_after_days * 86400
+        expiring_before = now.timestamp() + expiring_within_days * 86400
+        candidates = []
+        for record in self.search(owner_id, limit=100):
+            try:
+                created = datetime.fromisoformat(record.created_at.replace("Z", "+00:00"))
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+                created = created.astimezone(timezone.utc)
+                expires = (
+                    datetime.fromisoformat(record.expires_at.replace("Z", "+00:00"))
+                    if record.expires_at else None
+                )
+                if expires and expires.tzinfo is None:
+                    expires = expires.replace(tzinfo=timezone.utc)
+                if expires:
+                    expires = expires.astimezone(timezone.utc)
+            except (TypeError, ValueError):
+                continue
+
+            if expires and now < expires <= datetime.fromtimestamp(expiring_before, timezone.utc):
+                candidates.append({
+                    "reason": "expiring_soon",
+                    "days_remaining": max(0, (expires - now).days),
+                    "record": record,
+                })
+            elif created.timestamp() <= stale_before:
+                candidates.append({
+                    "reason": "possibly_stale",
+                    "age_days": max(0, (now - created).days),
+                    "record": record,
+                })
+
+        candidates.sort(
+            key=lambda item: (
+                0 if item["reason"] == "expiring_soon" else 1,
+                item.get("days_remaining", -item.get("age_days", 0)),
+            )
+        )
+        return tuple(candidates[:limit])
+
     def review_candidates(
         self,
         owner_id: str,
