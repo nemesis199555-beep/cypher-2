@@ -62,6 +62,12 @@ def test_chat_endpoint_routes_to_configured_model(client, monkeypatch):
     def fake_urlopen(request, timeout):
         payload = json.loads(request.data.decode())
         assert payload["messages"][-1]["content"] == "Explain model routing"
+        system_text = "\n".join(
+            item["content"] for item in payload["messages"] if item["role"] == "system"
+        )
+        assert "You are CYPHER" in system_text
+        assert "Never claim that you are GPT-4" in system_text
+        assert "trained only through 2023" in system_text
         assert request.get_header("Authorization") == "Bearer test-secret"
         body = json.dumps(
             {"choices": [{"message": {"content": "Model response"}}]}
