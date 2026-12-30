@@ -69,6 +69,28 @@ def create_memory_router(
             raise HTTPException(status_code=422, detail=str(exc)) from None
         return {"items": [_serialize(record) for record in records]}
 
+    @router.get("/review")
+    def review_memories(
+        limit: int = Query(default=20, ge=1, le=100),
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        store = store_for_request()
+        try:
+            candidates = store.review_candidates(owner_id, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return {
+            "items": [
+                {
+                    "relation": item["relation"],
+                    "similarity": item["similarity"],
+                    "left": _serialize(item["left"]),
+                    "right": _serialize(item["right"]),
+                }
+                for item in candidates
+            ]
+        }
+
     @router.put("/{memory_id}")
     def update_memory(
         memory_id: str,
