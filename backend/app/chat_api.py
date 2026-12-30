@@ -23,6 +23,7 @@ class ChatRequest(BaseModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
     conversation_id: str | None = Field(default=None, max_length=64)
     include_memory: bool = True
+    remember: bool = False
 
 
 class FeedbackRequest(BaseModel):
@@ -207,8 +208,22 @@ def create_chat_router(
         except ConversationStoreError:
             raise HTTPException(status_code=503, detail="Conversation history could not be stored securely.") from None
 
+        memory_saved = False
+        if request.remember:
+            candidate = _explicit_memory_candidate(request.prompt)
+            if candidate:
+                try:
+                    memory_store = EncryptedMemoryStore(path)
+                    existing = memory_store.search(owner_id, query=candidate, limit=10)
+                    if not any(item.content.strip().casefold() == candidate.casefold() for item in existing):
+                        memory_store.add(owner_id, candidate, tags=["explicit", "conversation"])
+                        memory_saved = True
+                except (MemoryConfigurationError, ValueError):
+                    # Optional memory capture must not break an otherwise successful chat.
+                    memory_saved = False
         return {
             "conversation_id": conversation_id,
+            "memory_saved": memory_saved,
             "response_hash": sha256(result.content.encode("utf-8")).hexdigest(),
             "provider": result.provider,
             "model": result.model,
@@ -249,3 +264,31 @@ def _validate_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
             raise HTTPException(status_code=422, detail="seed must be an integer.")
         clean["seed"] = value
     return clean
+
+
+def _explicit_memory_candidate(prompt: str) -> str | None:
+    """Extract only user-designated remember statements; never infer memories."""
+    import re
+
+    value = prompt.strip()
+    markers = (
+        "به خاطر بسپار", "یادت باشه", "یادت بماند", "این را ذخیره کن",
+        "این رو ذخیره کن", "remember that", "please remember", "save this",
+    )
+    folded = value.casefold()
+    marker = next((item for item in markers if item.casefold() in folded), None)
+    if marker is None:
+        return None
+    candidate = value[folded.index(marker.casefold()) + len(marker):].strip(" :،.؛-")
+    if len(candidate) < 8 or len(candidate) > 1000:
+        return None
+    sensitive = re.compile(
+        r"(password|passphrase|api[ _-]?key|access[ _-]?token|secret|"
+        r"private[ _-]?key|otp|one[ -]?time[ -]?code|"
+        r"رمز عبور|گذرواژه|کلید خصوصی|توکن|کد تأیید|کد تایید|"
+        r"بیماری|تشخیص پزشکی|دارو|سابقه پزشکی|شماره کارت|شماره حساب|cvv|کد ملی)",
+        re.IGNORECASE,
+    )
+    if sensitive.search(candidate):
+        return None
+    return candidate
