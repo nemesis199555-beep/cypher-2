@@ -229,3 +229,32 @@ def test_review_candidates_never_crosses_owner_boundaries(store):
 def test_review_candidates_rejects_invalid_limit(store):
     with pytest.raises(ValueError, match="limit"):
         store.review_candidates("owner-a", limit=0)
+
+
+def test_lifecycle_review_flags_stale_and_expiring_memories_without_mutation(store):
+    stale = store.add("owner-a", "Old project preference.")
+    with store._connect() as db:
+        old_date = (datetime.now(timezone.utc) - timedelta(days=240)).isoformat()
+        db.execute(
+            "UPDATE memories SET created_at = ? WHERE owner_id = ? AND memory_id = ?",
+            (old_date, "owner-a", stale.memory_id),
+        )
+    expiring = store.add(
+        "owner-a", "Temporary project reminder.",
+        expires_at=datetime.now(timezone.utc) + timedelta(days=5),
+    )
+    candidates = store.lifecycle_candidates("owner-a")
+    by_id = {item["record"].memory_id: item for item in candidates}
+    assert by_id[stale.memory_id]["reason"] == "possibly_stale"
+    assert by_id[stale.memory_id]["age_days"] >= 239
+    assert by_id[expiring.memory_id]["reason"] == "expiring_soon"
+    assert by_id[expiring.memory_id]["days_remaining"] <= 5
+    assert store.get("owner-a", stale.memory_id) is not None
+    assert store.get("owner-a", expiring.memory_id) == expiring
+
+
+def test_lifecycle_review_is_owner_scoped_and_validates_thresholds(store):
+    store.add("owner-b", "Private old memory.")
+    assert store.lifecycle_candidates("owner-a") == ()
+    with pytest.raises(ValueError, match="stale_after_days"):
+        store.lifecycle_candidates("owner-a", stale_after_days=0)
