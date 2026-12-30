@@ -270,6 +270,49 @@ class EncryptedMemoryStore:
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
         return tuple(item[2] for item in scored[:limit])
 
+    def update(
+        self,
+        owner_id: str,
+        memory_id: str,
+        content: str,
+        *,
+        tags: Iterable[str] = (),
+    ) -> MemoryRecord | None:
+        """Replace an owner's memory while preserving its identity and expiry."""
+        self._validate_owner(owner_id)
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Memory content must be a non-empty string.")
+        if len(content) > self.MAX_CONTENT_CHARS:
+            raise ValueError("Memory content exceeds the size limit.")
+        normalized_tags = self._normalize_tags(tags)
+        with self._connect() as db:
+            row = db.execute(
+                """
+                SELECT memory_id, owner_id, created_at, expires_at, nonce, ciphertext
+                FROM memories WHERE owner_id = ? AND memory_id = ?
+                """,
+                (owner_id, memory_id),
+            ).fetchone()
+            if row is None or self._is_expired(row[3]):
+                return None
+            plaintext = json.dumps(
+                {"content": content, "tags": normalized_tags},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            nonce = os.urandom(12)
+            ciphertext = self._cipher.encrypt(
+                nonce, plaintext, self._aad(owner_id, memory_id)
+            )
+            db.execute(
+                "UPDATE memories SET nonce = ?, ciphertext = ? "
+                "WHERE owner_id = ? AND memory_id = ?",
+                (nonce, ciphertext, owner_id, memory_id),
+            )
+        return MemoryRecord(
+            memory_id, content, tuple(normalized_tags), row[2], row[3]
+        )
+
     def delete(self, owner_id: str, memory_id: str) -> bool:
         self._validate_owner(owner_id)
         with self._connect() as db:
