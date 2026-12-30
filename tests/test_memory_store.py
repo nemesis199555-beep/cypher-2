@@ -78,3 +78,18 @@ def test_rejects_duplicate_and_invalid_tags(store):
         store.add("user-a", "note", tags=["same", "same"])
     with pytest.raises(ValueError, match="tags"):
         store.add("user-a", "note", tags=[" bad"])
+
+
+def test_memory_persists_across_store_instances(store, tmp_path, monkeypatch):
+    record = store.add(
+        "owner-a",
+        "CYPHER memory must survive an API process restart.",
+        tags=["project", "persistence"],
+    )
+
+    reopened = EncryptedMemoryStore(str(tmp_path / "memory.sqlite3"))
+    assert reopened.get("owner-a", record.memory_id) == record
+    assert reopened.search(
+        "owner-a", query="process restart", tags=["persistence"]
+    ) == (record,)
+    assert reopened.search("owner-b", query="process restart") == ()
