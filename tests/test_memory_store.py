@@ -93,3 +93,46 @@ def test_memory_persists_across_store_instances(store, tmp_path, monkeypatch):
         "owner-a", query="process restart", tags=["persistence"]
     ) == (record,)
     assert reopened.search("owner-b", query="process restart") == ()
+
+
+def test_search_relevant_ranks_matching_memories_and_ignores_unrelated_records(store):
+    relevant = store.add(
+        "owner-a",
+        "CYPHER stores persistent conversation memories with AES-GCM encryption.",
+        tags=["project", "security"],
+    )
+    store.add(
+        "owner-a",
+        "Bitcoin spot trading signals use volume and trend confirmation.",
+        tags=["trading"],
+    )
+    store.add(
+        "owner-a",
+        "Persian to English translation workflow and client delivery.",
+        tags=["income"],
+    )
+
+    results = store.search_relevant(
+        "owner-a", query="How does CYPHER encrypted memory storage work?", limit=5
+    )
+    assert results
+    assert results[0].memory_id == relevant.memory_id
+    assert all("Bitcoin" not in item.content for item in results)
+    assert all("translation" not in item.content for item in results)
+
+
+def test_search_relevant_returns_empty_when_no_memory_matches(store):
+    store.add("owner-a", "CYPHER persistent memory is encrypted.")
+    store.add("owner-b", "Solana validator delegation details.")
+
+    assert store.search_relevant(
+        "owner-a", query="Solana validator delegation", limit=5
+    ) == ()
+
+
+def test_search_relevant_uses_recent_context_for_broad_prompts(store):
+    older = store.add("owner-a", "Older general project context.")
+    newer = store.add("owner-a", "Newer general project context.")
+
+    results = store.search_relevant("owner-a", query="Help me plan", limit=5)
+    assert [item.memory_id for item in results] == [newer.memory_id, older.memory_id]
