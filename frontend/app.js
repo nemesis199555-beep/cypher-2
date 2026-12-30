@@ -691,7 +691,6 @@
         edit.type = "button";
         edit.textContent = "بازبینی و ویرایش";
         edit.addEventListener("click", async () => {
-          await loadMemories();
           $("memory-query").value = "";
           await loadMemories();
           const target = [...$("memory-list").querySelectorAll(".item-card")]
