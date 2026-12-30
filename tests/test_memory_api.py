@@ -173,3 +173,82 @@ def test_memory_lifecycle_review_validates_thresholds(client):
         params={"stale_after_days": 0},
     )
     assert response.status_code == 422
+
+
+def test_adaptation_preview_returns_relevant_matches_without_mutation(client):
+    headers = {"X-Owner": "owner-a"}
+    original = client.post(
+        "/v1/memory", headers=headers,
+        json={"content": "I prefer concise technical explanations.", "tags": ["preference"]},
+    ).json()
+    response = client.post(
+        "/v1/memory/adaptation-preview",
+        headers=headers,
+        json={"content": "I now prefer detailed technical explanations.", "tags": ["preference"]},
+    )
+    assert response.status_code == 200
+    assert response.json()["matches"][0]["memory_id"] == original["memory_id"]
+    assert "No memory has been changed" in response.json()["message"]
+    assert client.get(
+        f"/v1/memory/{original['memory_id']}", headers=headers
+    ).json()["content"] == original["content"]
+
+
+def test_adaptation_apply_requires_explicit_action_and_owner_scope(client):
+    headers = {"X-Owner": "owner-a"}
+    original = client.post(
+        "/v1/memory", headers=headers,
+        json={"content": "I prefer concise answers.", "tags": ["preference"]},
+    ).json()
+    response = client.post(
+        "/v1/memory/adaptation-apply",
+        headers=headers,
+        json={
+            "content": "I prefer detailed answers.",
+            "tags": ["preference"],
+            "action": "replace",
+            "memory_id": original["memory_id"],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["record"]["content"] == "I prefer detailed answers."
+    assert client.get(
+        f"/v1/memory/{original['memory_id']}", headers=headers
+    ).json()["content"] == "I prefer detailed answers."
+    assert client.post(
+        "/v1/memory/adaptation-apply",
+        headers={"X-Owner": "owner-b"},
+        json={
+            "content": "Unauthorized replacement.",
+            "tags": [],
+            "action": "replace",
+            "memory_id": original["memory_id"],
+        },
+    ).status_code == 404
+
+
+def test_adaptation_apply_can_save_new_only_after_explicit_request(client):
+    response = client.post(
+        "/v1/memory/adaptation-apply",
+        headers={"X-Owner": "owner-a"},
+        json={
+            "content": "I prefer structured technical reports.",
+            "tags": ["preference"],
+            "action": "save_new",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["action"] == "save_new"
+
+
+def test_adaptation_endpoints_reject_sensitive_content_and_require_auth(client):
+    sensitive = client.post(
+        "/v1/memory/adaptation-preview",
+        headers={"X-Owner": "owner-a"},
+        json={"content": "My API key is abcdefghijklmnop.", "tags": []},
+    )
+    assert sensitive.status_code == 422
+    assert client.post(
+        "/v1/memory/adaptation-preview",
+        json={"content": "I prefer structured answers.", "tags": []},
+    ).status_code == 401
