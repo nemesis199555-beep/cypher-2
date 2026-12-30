@@ -174,6 +174,74 @@ class EncryptedMemoryStore:
                 break
         return tuple(matches)
 
+    def search_relevant(
+        self,
+        owner_id: str,
+        *,
+        query: str,
+        limit: int = 5,
+    ) -> tuple[MemoryRecord, ...]:
+        """Rank owner memories by lexical relevance, tags, and recency.
+
+        Broad prompts with no discriminative terms fall back to recent memories
+        so general project context remains available.
+        """
+        self._validate_owner(owner_id)
+        if not isinstance(query, str):
+            raise ValueError("query must be a string.")
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+
+        stop_words = {
+            "the", "a", "an", "and", "or", "to", "of", "in", "on", "for",
+            "with", "is", "are", "was", "were", "be", "it", "this", "that",
+            "i", "me", "my", "you", "your", "we", "our", "please", "help",
+            "can", "could", "would", "should", "want", "need", "about",
+            "what", "how", "when", "where", "why", "who", "which",
+            "سلام", "لطفا", "لطفاً", "میخواهم", "می‌خواهم", "میخوام",
+            "می‌خوام", "برای", "از", "به", "در", "با", "را", "این", "آن",
+            "من", "تو", "شما", "ما", "یک", "چی", "چطور", "چگونه", "چه",
+            "کمک", "بده", "کن", "کنید", "میشه", "میشود", "است", "هست",
+        }
+
+        def terms(value: str) -> set[str]:
+            import re
+            return {
+                token.casefold()
+                for token in re.findall(r"[^\\W_]+", value, flags=re.UNICODE)
+                if len(token) > 1 and token.casefold() not in stop_words
+            }
+
+        query_terms = terms(query)
+        records = self.search(owner_id, limit=self.MAX_SCAN_ROWS if self.MAX_SCAN_ROWS <= 100 else 100)
+        # search() intentionally caps its public result limit at 100; retrieve a
+        # bounded recent window directly for ranking larger memory collections.
+        if len(records) < limit:
+            return records[:limit]
+        if not query_terms:
+            return records[:limit]
+
+        scored = []
+        for record in records:
+            content_terms = terms(record.content)
+            tag_terms = terms(" ".join(record.tags))
+            overlap = query_terms & content_terms
+            tag_overlap = query_terms & tag_terms
+            if not overlap and not tag_overlap:
+                continue
+            score = (
+                (len(overlap) / max(1, len(query_terms)))
+                + 0.45 * (len(tag_overlap) / max(1, len(query_terms)))
+            )
+            if query.casefold().strip() and query.casefold().strip() in record.content.casefold():
+                score += 1.0
+            scored.append((score, record.created_at, record))
+
+        if not scored:
+            return ()
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return tuple(item[2] for item in scored[:limit])
+
     def delete(self, owner_id: str, memory_id: str) -> bool:
         self._validate_owner(owner_id)
         with self._connect() as db:
