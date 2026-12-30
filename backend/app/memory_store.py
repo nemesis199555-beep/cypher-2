@@ -208,12 +208,12 @@ class EncryptedMemoryStore:
             import re
             return {
                 token.casefold()
-                for token in re.findall(r"[^\\W_]+", value, flags=re.UNICODE)
+                for token in re.findall(r"[^\W_]+", value, flags=re.UNICODE)
                 if len(token) > 1 and token.casefold() not in stop_words
             }
 
         query_terms = terms(query)
-                records = self.search(owner_id, limit=100)
+        records = self.search(owner_id, limit=100)
         if not query_terms:
             return records[:limit]
 
