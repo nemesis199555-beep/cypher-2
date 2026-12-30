@@ -166,3 +166,27 @@ def test_search_relevant_vector_matching_preserves_owner_isolation(store):
     )
     assert len(results) == 1
     assert "private" not in results[0].content
+
+
+def test_update_reencrypts_memory_and_preserves_identity_expiry_and_owner(store):
+    original = store.add("owner-a", "Old project decision.", tags=["old"])
+    updated = store.update(
+        "owner-a", original.memory_id, "Updated project decision.", tags=["new"]
+    )
+    assert updated is not None
+    assert updated.memory_id == original.memory_id
+    assert updated.created_at == original.created_at
+    assert updated.expires_at == original.expires_at
+    assert updated.content == "Updated project decision."
+    assert updated.tags == ("new",)
+    assert store.get("owner-a", original.memory_id) == updated
+    assert store.update("owner-b", original.memory_id, "Unauthorized edit.") is None
+
+
+def test_update_rejects_invalid_content_and_tags(store):
+    record = store.add("owner-a", "Original.")
+    with pytest.raises(ValueError, match="non-empty"):
+        store.update("owner-a", record.memory_id, " ")
+    with pytest.raises(ValueError, match="unique"):
+        store.update("owner-a", record.memory_id, "Replacement.", tags=["same", "same"])
+    assert store.get("owner-a", record.memory_id) == record
