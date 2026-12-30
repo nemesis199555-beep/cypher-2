@@ -270,6 +270,73 @@ class EncryptedMemoryStore:
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
         return tuple(item[2] for item in scored[:limit])
 
+    def review_candidates(
+        self,
+        owner_id: str,
+        *,
+        limit: int = 20,
+    ) -> tuple[dict, ...]:
+        """Suggest possible duplicates or conflicts; never mutate stored memories."""
+        self._validate_owner(owner_id)
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+
+        records = self.search(owner_id, limit=100)
+        stop_words = {
+            "the", "a", "an", "and", "or", "to", "of", "in", "on", "for",
+            "with", "is", "are", "was", "were", "be", "it", "this", "that",
+            "من", "تو", "ما", "شما", "این", "آن", "برای", "از", "به", "در",
+            "با", "را", "یک", "است", "هست", "می", "شود", "کرد",
+        }
+        negations = {"not", "no", "never", "without", "نمی", "نیست", "نبود", "ندارد", "نکن", "نه"}
+
+        def tokens(record: MemoryRecord) -> set[str]:
+            import re
+            return {
+                token.casefold()
+                for token in re.findall(r"[^W_]+", record.content, flags=re.UNICODE)
+                if len(token) > 1 and token.casefold() not in stop_words
+            }
+
+        token_sets = [tokens(record) for record in records]
+        suggestions = []
+        for left_index, left in enumerate(records):
+            left_terms = token_sets[left_index]
+            if len(left_terms) < 2:
+                continue
+            left_tags = set(left.tags)
+            left_negative = bool(left_terms & negations)
+            for right_index in range(left_index + 1, len(records)):
+                right = records[right_index]
+                right_terms = token_sets[right_index]
+                if len(right_terms) < 2:
+                    continue
+                union = left_terms | right_terms
+                overlap = left_terms & right_terms
+                similarity = len(overlap) / max(1, len(union))
+                tag_similarity = len(left_tags & set(right.tags)) / max(
+                    1, len(left_tags | set(right.tags))
+                )
+                score = min(1.0, 0.85 * similarity + 0.15 * tag_similarity)
+                right_negative = bool(right_terms & negations)
+                if similarity >= 0.80 and left_negative != right_negative:
+                    relation = "possible_conflict"
+                elif similarity >= 0.72:
+                    relation = "possible_duplicate"
+                else:
+                    continue
+                suggestions.append({
+                    "relation": relation,
+                    "similarity": round(score, 3),
+                    "left": left,
+                    "right": right,
+                })
+        suggestions.sort(
+            key=lambda item: (item["similarity"], item["left"].created_at),
+            reverse=True,
+        )
+        return tuple(suggestions[:limit])
+
     def update(
         self,
         owner_id: str,
