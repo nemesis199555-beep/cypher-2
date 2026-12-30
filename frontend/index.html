@@ -86,11 +86,20 @@
           <section id="chat-view" class="view panel">
             <div class="view-heading">
               <div><p class="eyebrow">CONVERSATION</p><h2>گفت‌وگو با سایفر</h2></div>
-              <div class="heading-actions"><button id="new-chat" class="secondary-button" type="button">گفتگوی جدید</button><span class="subtle">مسیریاب چندمدلی</span></div>
+              <div class="heading-actions"><button id="summarize-chat" class="secondary-button" type="button" disabled>خلاصهٔ گفتگو</button><button id="new-chat" class="secondary-button" type="button">گفتگوی جدید</button><span class="subtle">مسیریاب چندمدلی</span></div>
             </div>
             <div id="chat-history" class="chat-history" aria-live="polite">
               <div class="empty-state"><span class="empty-icon">✦</span><strong>گفت‌وگو را شروع کن</strong><p>پیامت را بنویس. سایفر از مدل فعال و قابلیت‌های متصل استفاده می‌کند.</p></div>
             </div>
+            <section id="chat-summary-panel" class="chat-summary-panel" hidden aria-live="polite">
+              <label for="chat-summary-text">پیش‌نمایش حافظهٔ پیشنهادی (قبل از ذخیره قابل ویرایش است)</label>
+              <textarea id="chat-summary-text" rows="5" maxlength="4000"></textarea>
+              <div class="chat-summary-actions">
+                <button id="save-chat-summary" class="primary-button" type="button">تأیید و ذخیره در حافظه</button>
+                <button id="cancel-chat-summary" class="secondary-button" type="button">لغو</button>
+              </div>
+              <p id="chat-summary-status" class="message" role="status"></p>
+            </section>
             <form id="chat-form" class="composer">
               <select id="chat-task" aria-label="نوع درخواست">
                 <option value="general">عمومی</option>
