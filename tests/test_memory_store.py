@@ -190,3 +190,42 @@ def test_update_rejects_invalid_content_and_tags(store):
     with pytest.raises(ValueError, match="unique"):
         store.update("owner-a", record.memory_id, "Replacement.", tags=["same", "same"])
     assert store.get("owner-a", record.memory_id) == record
+
+
+def test_review_candidates_flags_possible_duplicates_without_mutating(store):
+    first = store.add(
+        "owner-a", "CYPHER prefers concise direct technical answers.",
+        tags=["preference"],
+    )
+    second = store.add(
+        "owner-a", "CYPHER prefers concise direct technical answers.",
+        tags=["preference"],
+    )
+    suggestions = store.review_candidates("owner-a")
+    assert len(suggestions) == 1
+    assert suggestions[0]["relation"] == "possible_duplicate"
+    assert {suggestions[0]["left"].memory_id, suggestions[0]["right"].memory_id} == {
+        first.memory_id, second.memory_id
+    }
+    assert store.get("owner-a", first.memory_id) == first
+    assert store.get("owner-a", second.memory_id) == second
+
+
+def test_review_candidates_flags_possible_conflict_for_opposite_polarity(store):
+    store.add("owner-a", "I prefer concise direct technical answers.")
+    store.add("owner-a", "I do not prefer concise direct technical answers.")
+
+    suggestions = store.review_candidates("owner-a")
+    assert len(suggestions) == 1
+    assert suggestions[0]["relation"] == "possible_conflict"
+
+
+def test_review_candidates_never_crosses_owner_boundaries(store):
+    store.add("owner-a", "CYPHER stores encrypted personal memories.")
+    store.add("owner-b", "CYPHER stores encrypted personal memories.")
+    assert store.review_candidates("owner-a") == ()
+
+
+def test_review_candidates_rejects_invalid_limit(store):
+    with pytest.raises(ValueError, match="limit"):
+        store.review_candidates("owner-a", limit=0)
