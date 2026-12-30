@@ -356,7 +356,7 @@ def test_chat_injects_related_owner_memories_as_supporting_context(client, monke
     system_text = "\n".join(
         item["content"] for item in captured[0] if item["role"] == "system"
     )
-    assert "contextual memory retrieval" in system_text
+    assert "contextual knowledge retrieval" in system_text
     assert "related_context" in system_text
     assert "private account details" not in system_text
 
