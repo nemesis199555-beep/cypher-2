@@ -272,6 +272,92 @@ def test_orchestrator_synthesizes_final_response_from_tool_results():
     assert result.synthesis_provider == "provider"
 
 
+def test_orchestrator_repairs_failed_branch_once_without_repeating_successful_steps():
+    goal = "Prepare and verify a report"
+    calls = []
+    plan_calls = []
+    runtime = AgentRuntime(granted_capabilities={"read"})
+
+    def prepare(_args):
+        calls.append("prepare")
+        return {"source": "verified-source"}
+
+    def process(args):
+        calls.append("process:" + args["mode"])
+        if args["mode"] == "initial":
+            raise ValueError("private tool details")
+        return {"processed": True}
+
+    def verify(args):
+        calls.append("verify")
+        return {"verified": args["dependency_results"]["process"]["processed"]}
+
+    runtime.register(ToolSpec("prepare", "read", prepare))
+    runtime.register(ToolSpec("process", "read", process))
+    runtime.register(ToolSpec("verify", "read", verify))
+
+    initial = plan_json(goal, [
+        step("prepare", "prepare"),
+        step("process", "process", {"mode": "initial"}, ["prepare"]),
+        step("verify", "verify", {}, ["process"]),
+    ])
+    repaired = plan_json(goal, [
+        step("prepare", "prepare"),
+        step("process", "process", {"mode": "recovered"}, ["prepare"]),
+        step("verify", "verify", {}, ["process"]),
+    ])
+    router = ModelRouter()
+
+    def adapter(request):
+        if request.task == "planning":
+            plan_calls.append(request.system_prompt)
+            return initial if len(plan_calls) == 1 else repaired
+        raise AssertionError("Synthesis was not enabled")
+
+    router.register(ModelSpec("repair-provider", "repair-model", frozenset({"planning"}), adapter))
+    result = AgentOrchestrator(
+        model_router=router, planner=TaskPlanner(), runtime=runtime
+    ).run(goal)
+
+    assert result.outcome.status == "succeeded"
+    assert result.evaluation.status == "passed"
+    assert result.recovery_status == "recovered"
+    assert result.recovery_provider == "repair-provider"
+    assert len(plan_calls) == 2
+    assert calls == ["prepare", "process:initial", "process:recovered", "verify"]
+    assert result.outcome.results["verify"] == {"verified": True}
+
+
+def test_recovery_rejects_changes_to_successful_steps_and_keeps_original_outcome():
+    goal = "Run a safe two-step task"
+    calls = []
+    runtime = AgentRuntime(granted_capabilities={"read"})
+    runtime.register(ToolSpec("first", "read", lambda _args: calls.append("first") or "done"))
+    runtime.register(ToolSpec("fail", "read", lambda _args: (_ for _ in ()).throw(ValueError())))
+    initial = plan_json(goal, [step("first", "first"), step("second", "fail", depends_on=["first"])])
+    tampered = plan_json(goal, [
+        step("first", "first", {"changed": True}),
+        step("second", "fail", depends_on=["first"]),
+    ])
+    router = ModelRouter()
+    plan_count = []
+
+    def adapter(_request):
+        plan_count.append(1)
+        return initial if len(plan_count) == 1 else tampered
+
+    router.register(ModelSpec("provider", "model", frozenset({"planning"}), adapter))
+    result = AgentOrchestrator(
+        model_router=router, planner=TaskPlanner(), runtime=runtime
+    ).run(goal)
+
+    assert result.outcome.status == "partial"
+    assert result.recovery_status == "rejected"
+    assert result.recovery_error == "repair_plan_invalid"
+    assert calls == ["first"]
+    assert result.plan.steps[0].arguments == {}
+
+
 def test_orchestrator_reports_missing_synthesis_capability_without_losing_tool_results():
     goal = "Run a tool without a general model"
     runtime = AgentRuntime(granted_capabilities={"read"})
