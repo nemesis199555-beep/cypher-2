@@ -231,6 +231,47 @@ def test_review_candidates_rejects_invalid_limit(store):
         store.review_candidates("owner-a", limit=0)
 
 
+def test_search_related_expands_from_relevant_seed_by_project_tags_and_topics(store):
+    seed = store.add(
+        "owner-a",
+        "CYPHER project uses encrypted persistent memory for personal context.",
+        tags=["cypher", "project", "memory"],
+    )
+    related = store.add(
+        "owner-a",
+        "CYPHER project roadmap includes planning and contextual memory retrieval.",
+        tags=["cypher", "project", "roadmap"],
+    )
+    unrelated = store.add(
+        "owner-a",
+        "Bitcoin spot trading uses trend confirmation and volume.",
+        tags=["trading"],
+    )
+
+    results = store.search_related(
+        "owner-a", query="CYPHER encrypted memory", seed_limit=1, related_limit=5
+    )
+    assert results
+    assert results[0]["record"].memory_id == related.memory_id
+    assert results[0]["related_to"] == seed.memory_id
+    assert "shared_tags" in results[0]["reasons"]
+    assert all(item["record"].memory_id != unrelated.memory_id for item in results)
+    assert store.get("owner-a", seed.memory_id) == seed
+    assert store.get("owner-a", related.memory_id) == related
+
+
+def test_search_related_is_owner_scoped_and_returns_empty_without_seed(store):
+    store.add("owner-b", "CYPHER project encrypted memory planning.", tags=["cypher", "project"])
+    assert store.search_related(
+        "owner-a", query="CYPHER encrypted memory", seed_limit=1, related_limit=3
+    ) == ()
+
+
+def test_search_related_rejects_invalid_limits(store):
+    with pytest.raises(ValueError, match="between 1 and 10"):
+        store.search_related("owner-a", query="CYPHER", seed_limit=0)
+
+
 def test_lifecycle_review_flags_stale_and_expiring_memories_without_mutation(store):
     stale = store.add("owner-a", "Old project preference.")
     with store._connect() as db:
