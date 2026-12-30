@@ -47,7 +47,8 @@ def test_planner_uses_nonzero_temperature_for_provider_compatibility():
     router = ModelRouter()
 
     def capture_request(request):
-        captured.update(request.parameters or {})
+        if not captured:
+            captured.update(request.parameters or {})
         return plan_json(goal, [step("one")])
 
     router.register(
