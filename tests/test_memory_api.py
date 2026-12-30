@@ -125,6 +125,29 @@ def test_memory_update_rejects_invalid_payload(client):
     assert response.status_code == 422
 
 
+def test_memory_related_endpoint_returns_relationship_metadata_and_requires_auth(client):
+    headers = {"X-Owner": "owner-a"}
+    seed = client.post(
+        "/v1/memory", headers=headers,
+        json={"content": "CYPHER project uses encrypted persistent memory.", "tags": ["cypher", "project", "memory"]},
+    ).json()
+    related = client.post(
+        "/v1/memory", headers=headers,
+        json={"content": "CYPHER project roadmap includes contextual memory retrieval.", "tags": ["cypher", "project", "roadmap"]},
+    ).json()
+    response = client.get(
+        "/v1/memory/related", headers=headers,
+        params={"query": "CYPHER encrypted memory", "seed_limit": 1},
+    )
+    assert response.status_code == 200
+    assert response.json()["items"][0]["record"]["memory_id"] == related["memory_id"]
+    assert response.json()["items"][0]["related_to"] == seed["memory_id"]
+    assert "shared_tags" in response.json()["items"][0]["reasons"]
+    assert client.get(
+        "/v1/memory/related", params={"query": "CYPHER"}
+    ).status_code == 401
+
+
 def test_memory_review_endpoint_returns_suggestions_without_mutating(client):
     headers = {"X-Owner": "owner-a"}
     first = client.post(
