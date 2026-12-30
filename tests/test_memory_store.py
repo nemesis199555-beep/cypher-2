@@ -136,3 +136,33 @@ def test_search_relevant_uses_recent_context_for_broad_prompts(store):
 
     results = store.search_relevant("owner-a", query="Help me plan", limit=5)
     assert [item.memory_id for item in results] == [newer.memory_id, older.memory_id]
+
+
+def test_search_relevant_uses_hashed_character_vectors_for_near_matches(store):
+    near_match = store.add(
+        "owner-a",
+        "Encrypted memories preserve durable project notes.",
+        tags=["persistent", "storage"],
+    )
+    store.add(
+        "owner-a",
+        "Bitcoin spot trading uses trend confirmation and volume.",
+        tags=["trading"],
+    )
+
+    results = store.search_relevant(
+        "owner-a", query="encryptd memoris", limit=5
+    )
+    assert results
+    assert results[0].memory_id == near_match.memory_id
+
+
+def test_search_relevant_vector_matching_preserves_owner_isolation(store):
+    store.add("owner-a", "Encrypted memories preserve project context.")
+    store.add("owner-b", "Encrypted memories preserve private context.")
+
+    results = store.search_relevant(
+        "owner-a", query="encryptd memoris", limit=5
+    )
+    assert len(results) == 1
+    assert "private" not in results[0].content
