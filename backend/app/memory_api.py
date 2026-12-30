@@ -69,6 +69,35 @@ def create_memory_router(
             raise HTTPException(status_code=422, detail=str(exc)) from None
         return {"items": [_serialize(record) for record in records]}
 
+    @router.get("/lifecycle-review")
+    def review_memory_lifecycle(
+        stale_after_days: int = Query(default=180, ge=1, le=3650),
+        expiring_within_days: int = Query(default=30, ge=1, le=3650),
+        limit: int = Query(default=30, ge=1, le=100),
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        store = store_for_request()
+        try:
+            candidates = store.lifecycle_candidates(
+                owner_id,
+                stale_after_days=stale_after_days,
+                expiring_within_days=expiring_within_days,
+                limit=limit,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return {
+            "items": [
+                {
+                    "reason": item["reason"],
+                    "age_days": item.get("age_days"),
+                    "days_remaining": item.get("days_remaining"),
+                    "record": _serialize(item["record"]),
+                }
+                for item in candidates
+            ]
+        }
+
     @router.get("/review")
     def review_memories(
         limit: int = Query(default=20, ge=1, le=100),
