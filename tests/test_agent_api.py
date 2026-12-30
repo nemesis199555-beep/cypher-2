@@ -353,3 +353,19 @@ def test_explicit_self_audit_runs_without_model_planning_json(client, monkeypatc
     # Only the optional final synthesis calls the provider; planner JSON is bypassed.
     assert len(calls) == 1
     assert "task planner" not in calls[0]["messages"][0]["content"]
+
+def test_read_only_current_status_request_uses_deterministic_self_audit(client, monkeypatch):
+    # A status-only request must not let the planner invent an unregistered tool.
+    configure_model(monkeypatch, "not valid planner JSON")
+    response = client.post(
+        "/v1/agent/run",
+        headers={"X-Owner": "owner-a"},
+        json={"goal": "وضعیت فعلی خودت را در یک گزارش کوتاه توضیح بده. هیچ اطلاعاتی را تغییر نده و هیچ اقدام خارجی انجام نده."},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "succeeded"
+    assert data["plan"][0]["tool_name"] == "project.self_audit"
+    assert data["steps"][0]["status"] == "succeeded"
+    assert isinstance(data["steps"][0]["result"], dict)
