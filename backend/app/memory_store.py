@@ -196,7 +196,7 @@ class EncryptedMemoryStore:
             "the", "a", "an", "and", "or", "to", "of", "in", "on", "for",
             "with", "is", "are", "was", "were", "be", "it", "this", "that",
             "i", "me", "my", "you", "your", "we", "our", "please", "help",
-            "can", "could", "would", "should", "want", "need", "about",
+            "can", "could", "would", "should", "want", "need", "about", "plan", "planning",
             "what", "how", "when", "where", "why", "who", "which",
             "سلام", "لطفا", "لطفاً", "میخواهم", "می‌خواهم", "میخوام",
             "می‌خوام", "برای", "از", "به", "در", "با", "را", "این", "آن",
