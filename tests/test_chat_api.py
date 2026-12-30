@@ -345,3 +345,70 @@ def test_explicit_memory_capture_requires_opt_in_and_filters_sensitive_data(clie
     assert repeated.json()["memory_saved"] is False
     saved = EncryptedMemoryStore(str(client.app.state.database_path)) if hasattr(client.app.state, "database_path") else None
     # The API response confirms deduplication; storage is isolated in the fixture's temporary DB.
+
+def test_conversation_summary_is_previewed_then_saved_only_after_explicit_confirmation(client, monkeypatch, tmp_path):
+    from backend.app.conversation_store import EncryptedConversationStore
+    from backend.app.memory_store import EncryptedMemoryStore
+
+    path = str(tmp_path / "chat.sqlite3")
+    conversations = EncryptedConversationStore(path)
+    conversations.initialize()
+    conversation = conversations.create("owner-a")
+    conversations.append_turn(
+        "owner-a", conversation.conversation_id,
+        "به خاطر بسپار که پروژهٔ سایفر باید فارسی باشد.",
+        "این ترجیح را در نظر می‌گیرم.",
+    )
+    configure_provider(monkeypatch)
+    monkeypatch.setenv("PRIMARY_KEY", "test-secret")
+    calls = []
+
+    def fake_urlopen(request, timeout):
+        payload = json.loads(request.data.decode())
+        calls.append(payload)
+        return FakeResponse(json.dumps({
+            "choices": [{"message": {"content": "ترجیح پایدار: زبان پروژهٔ سایفر فارسی باشد."}}]
+        }).encode())
+
+    monkeypatch.setattr("backend.app.providers.openai_compatible.urlopen", fake_urlopen)
+    preview = client.post(
+        f"/v1/chat/{conversation.conversation_id}/summary",
+        headers={"X-Owner": "owner-a"},
+    )
+    assert preview.status_code == 200
+    assert preview.json()["safe_to_save"] is True
+    assert preview.json()["summary"].startswith("ترجیح پایدار")
+    assert len(EncryptedMemoryStore(path).search("owner-a")) == 0
+
+    foreign_preview = client.post(
+        f"/v1/chat/{conversation.conversation_id}/summary",
+        headers={"X-Owner": "owner-b"},
+    )
+    assert foreign_preview.status_code == 404
+
+    saved = client.post(
+        f"/v1/chat/{conversation.conversation_id}/summary/save",
+        headers={"X-Owner": "owner-a"},
+        json={"summary": preview.json()["summary"]},
+    )
+    assert saved.status_code == 201
+    assert saved.json()["saved"] is True
+    records = EncryptedMemoryStore(path).search("owner-a")
+    assert len(records) == 1
+    assert "user-approved" in records[0].tags
+
+    duplicate = client.post(
+        f"/v1/chat/{conversation.conversation_id}/summary/save",
+        headers={"X-Owner": "owner-a"},
+        json={"summary": preview.json()["summary"]},
+    )
+    assert duplicate.status_code == 201
+    assert duplicate.json()["duplicate"] is True
+    assert len(EncryptedMemoryStore(path).search("owner-a")) == 1
+
+    rejected = client.post(
+        f"/v1/chat/{conversation.conversation_id}/summary/save",
+        headers={"X-Owner": "owner-a"},
+        json={"summary": "رمز عبور کاربر: abc123456"},
+    )
+    assert rejected.status_code == 422
