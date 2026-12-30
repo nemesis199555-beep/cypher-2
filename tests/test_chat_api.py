@@ -331,7 +331,7 @@ def test_chat_injects_related_owner_memories_as_supporting_context(client, monke
     )
     store.add(
         "owner-a",
-        "CYPHER project roadmap includes planning and contextual memory retrieval.",
+        "Project roadmap includes planning and contextual knowledge retrieval.",
         tags=["cypher", "project", "roadmap"],
     )
     store.add(
