@@ -191,10 +191,11 @@ def test_chat_persists_multi_turn_history_and_isolates_owners(client, monkeypatc
         json={"prompt": "What code did I say?", "conversation_id": conversation_id},
     )
     assert second.status_code == 200
-    assert len(bodies[1]["messages"]) == 3
-    assert bodies[1]["messages"][0]["content"] == "Remember this: the code is blue."
-    assert bodies[1]["messages"][1]["content"] == "first answer"
-    assert bodies[1]["messages"][2]["content"] == "What code did I say?"
+    assert len(bodies[1]["messages"]) == 4
+    assert bodies[1]["messages"][0]["role"] == "system"
+    assert bodies[1]["messages"][1]["content"] == "Remember this: the code is blue."
+    assert bodies[1]["messages"][2]["content"] == "first answer"
+    assert bodies[1]["messages"][3]["content"] == "What code did I say?"
 
     restored = client.get(
         f"/v1/chat/{conversation_id}", headers={"X-Owner": "owner-a"}
