@@ -270,6 +270,86 @@ class EncryptedMemoryStore:
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
         return tuple(item[2] for item in scored[:limit])
 
+    def search_related(
+        self,
+        owner_id: str,
+        *,
+        query: str,
+        seed_limit: int = 3,
+        related_limit: int = 3,
+    ) -> tuple[dict, ...]:
+        """Expand relevant memories through shared tags and topic terms.
+
+        Relationships are derived at read time; no memory is changed and no
+        relationship is persisted. Every scan remains owner-scoped.
+        """
+        self._validate_owner(owner_id)
+        if not isinstance(query, str):
+            raise ValueError("query must be a string.")
+        if not 1 <= seed_limit <= 10 or not 1 <= related_limit <= 10:
+            raise ValueError("seed_limit and related_limit must be between 1 and 10.")
+
+        seeds = self.search_relevant(owner_id, query=query, limit=seed_limit)
+        if not seeds or related_limit == 0:
+            return ()
+
+        stop_words = {
+            "the", "and", "for", "with", "from", "that", "this", "about",
+            "into", "your", "you", "are", "was", "were", "have", "has",
+            "من", "تو", "ما", "شما", "این", "آن", "برای", "از", "به",
+            "در", "با", "را", "یک", "است", "هست", "می", "شود", "کرد",
+        }
+
+        def topic_terms(value: str) -> set[str]:
+            import re
+            return {
+                token.casefold()
+                for token in re.findall(r"[^\W_]+", value, flags=re.UNICODE)
+                if len(token) > 2 and token.casefold() not in stop_words
+            }
+
+        seed_ids = {item.memory_id for item in seeds}
+        all_records = self.search(owner_id, limit=100)
+        candidates = []
+        for record in all_records:
+            if record.memory_id in seed_ids:
+                continue
+            record_terms = topic_terms(record.content)
+            record_tags = set(record.tags)
+            best = None
+            for seed in seeds:
+                shared_terms = topic_terms(seed.content) & record_terms
+                shared_tags = set(seed.tags) & record_tags
+                # Require a meaningful topical overlap or an explicit shared tag.
+                if not shared_tags and len(shared_terms) < 2:
+                    continue
+                term_score = min(1.0, len(shared_terms) / 5.0)
+                tag_score = min(1.0, len(shared_tags) / 2.0)
+                score = round(0.55 * tag_score + 0.45 * term_score, 3)
+                if best is None or score > best["score"]:
+                    reasons = []
+                    if shared_tags:
+                        reasons.append("shared_tags")
+                    if shared_terms:
+                        reasons.append("shared_topics")
+                    best = {
+                        "record": record,
+                        "related_to": seed.memory_id,
+                        "relation": "related_context",
+                        "score": score,
+                        "reasons": reasons,
+                        "shared_tags": sorted(shared_tags)[:5],
+                        "shared_topics": sorted(shared_terms)[:8],
+                    }
+            if best is not None:
+                candidates.append(best)
+
+        candidates.sort(
+            key=lambda item: (item["score"], item["record"].created_at),
+            reverse=True,
+        )
+        return tuple(candidates[:related_limit])
+
     def lifecycle_candidates(
         self,
         owner_id: str,
