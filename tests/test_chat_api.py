@@ -378,7 +378,9 @@ def test_conversation_summary_is_previewed_then_saved_only_after_explicit_confir
     assert preview.status_code == 200
     assert preview.json()["safe_to_save"] is True
     assert preview.json()["summary"].startswith("ترجیح پایدار")
-    assert len(EncryptedMemoryStore(path).search("owner-a")) == 0
+    memory_store = EncryptedMemoryStore(path)
+    memory_store.initialize()
+    assert len(memory_store.search("owner-a")) == 0
 
     foreign_preview = client.post(
         f"/v1/chat/{conversation.conversation_id}/summary",
@@ -393,7 +395,7 @@ def test_conversation_summary_is_previewed_then_saved_only_after_explicit_confir
     )
     assert saved.status_code == 201
     assert saved.json()["saved"] is True
-    records = EncryptedMemoryStore(path).search("owner-a")
+    records = memory_store.search("owner-a")
     assert len(records) == 1
     assert "user-approved" in records[0].tags
 
@@ -404,7 +406,7 @@ def test_conversation_summary_is_previewed_then_saved_only_after_explicit_confir
     )
     assert duplicate.status_code == 201
     assert duplicate.json()["duplicate"] is True
-    assert len(EncryptedMemoryStore(path).search("owner-a")) == 1
+    assert len(memory_store.search("owner-a")) == 1
 
     rejected = client.post(
         f"/v1/chat/{conversation.conversation_id}/summary/save",
