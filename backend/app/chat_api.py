@@ -159,6 +159,7 @@ def create_chat_router(
             if _contains_sensitive_memory(summary):
                 raise HTTPException(status_code=422, detail="This summary contains information that cannot be stored.")
             memory_store = EncryptedMemoryStore(path)
+            memory_store.initialize()
             existing = memory_store.search(owner_id, query=summary, limit=20)
             if any(item.content.strip().casefold() == summary.casefold() for item in existing):
                 return {"saved": False, "duplicate": True}
