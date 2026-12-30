@@ -225,7 +225,7 @@ def create_chat_router(
             if request.include_memory:
                 memory_store = EncryptedMemoryStore(path)
                 memory_store.initialize()
-                saved_memories = memory_store.search(owner_id, limit=5)
+                saved_memories = memory_store.search_relevant(owner_id, query=request.prompt, limit=5)
         except (ConversationStoreError, FeedbackStoreError, MemoryConfigurationError):
             raise HTTPException(status_code=503, detail="Encrypted personal context is not available.") from None
         except (ModelProviderConfigError, ProviderConfigurationError, ValueError):
