@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import math
 import json
 import os
 import sqlite3
@@ -217,18 +219,48 @@ class EncryptedMemoryStore:
         if not query_terms:
             return records[:limit]
 
+        def vectorize(value: str) -> dict[int, float]:
+            # Deterministic signed feature hashing over multilingual character
+            # n-grams. This is lightweight fuzzy matching, not a learned embedding.
+            vector: dict[int, float] = {}
+            normalized = " ".join(terms(value))
+            for token in normalized.split():
+                padded = "^" + token + "$"
+                features = [token]
+                features.extend(padded[i:i + 3] for i in range(max(0, len(padded) - 2)))
+                for feature in features:
+                    digest = hashlib.blake2b(feature.encode("utf-8"), digest_size=4).digest()
+                    index = int.from_bytes(digest[:2], "big") % 512
+                    sign = 1.0 if digest[2] & 1 else -1.0
+                    vector[index] = vector.get(index, 0.0) + sign
+            norm = math.sqrt(sum(value * value for value in vector.values()))
+            if norm:
+                for index in vector:
+                    vector[index] /= norm
+            return vector
+
+        query_vector = vectorize(query)
+
+        def cosine(left: dict[int, float], right: dict[int, float]) -> float:
+            if len(left) > len(right):
+                left, right = right, left
+            return sum(value * right.get(index, 0.0) for index, value in left.items())
+
         scored = []
         for record in records:
             content_terms = terms(record.content)
             tag_terms = terms(" ".join(record.tags))
             overlap = query_terms & content_terms
             tag_overlap = query_terms & tag_terms
-            if not overlap and not tag_overlap:
-                continue
-            score = (
+            similarity = cosine(query_vector, vectorize(record.content + " " + " ".join(record.tags)))
+            lexical_score = (
                 (len(overlap) / max(1, len(query_terms)))
                 + 0.45 * (len(tag_overlap) / max(1, len(query_terms)))
             )
+            # Require a modest minimum signal to avoid returning unrelated notes.
+            if not overlap and not tag_overlap and similarity < 0.12:
+                continue
+            score = lexical_score + 0.65 * similarity
             if query.casefold().strip() and query.casefold().strip() in record.content.casefold():
                 score += 1.0
             scored.append((score, record.created_at, record))
