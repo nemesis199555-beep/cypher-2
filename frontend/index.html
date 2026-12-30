@@ -158,6 +158,18 @@
                 <p id="preferences-message" class="message" role="status"></p>
               </form>
             </section>
+            <section class="subpanel">
+              <h3>به‌روزرسانی تطبیقی حافظه</h3>
+              <p class="section-intro">اطلاعات جدید را وارد کن تا با حافظه‌های قبلی مقایسه شود. هیچ تغییری بدون انتخاب صریح تو اعمال نمی‌شود.</p>
+              <form id="memory-adaptation-form" class="stack-form compact-form">
+                <label for="memory-adaptation-content">اطلاعات یا ترجیح جدید</label>
+                <textarea id="memory-adaptation-content" rows="3" maxlength="16000" required placeholder="مثلاً: از این به بعد پاسخ‌های فنی را با جزئیات بیشتری می‌خواهم."></textarea>
+                <label for="memory-adaptation-tags">برچسب‌ها (اختیاری)</label>
+                <input id="memory-adaptation-tags" type="text" maxlength="240" placeholder="preference, project">
+                <button class="secondary-button" type="submit">مقایسه با حافظه‌های قبلی</button>
+              </form>
+              <div id="memory-adaptation-results" class="item-list" aria-live="polite"></div>
+            </section>
             <div class="inline-form">
               <button id="review-memory-lifecycle" class="secondary-button" type="button">بررسی عمر و انقضای حافظه</button>
             </div>
