@@ -632,6 +632,38 @@
     await loadMemories();
   });
 
+  $("review-memories").addEventListener("click", async () => {
+    const list = $("memory-review-list");
+    list.replaceChildren();
+    setMessage("memory-message", "در حال بررسی موارد مشابه...");
+    try {
+      const result = await api("/v1/memory/review?limit=30");
+      if (!result.items.length) {
+        setMessage("memory-message", "مورد تکراری یا متناقضِ قابل‌تشخیصی پیدا نشد.");
+        return;
+      }
+      result.items.forEach((candidate) => {
+        const card = document.createElement("article");
+        card.className = "item-card";
+        const heading = document.createElement("strong");
+        heading.textContent = candidate.relation === "possible_conflict"
+          ? "احتمال تناقض"
+          : "احتمال تکرار";
+        const confidence = document.createElement("small");
+        confidence.textContent = "شباهت متنی: " + Math.round(candidate.similarity * 100) + "% · فقط پیشنهاد؛ بدون تغییر خودکار";
+        const first = document.createElement("p");
+        first.textContent = "۱) " + candidate.left.content;
+        const second = document.createElement("p");
+        second.textContent = "۲) " + candidate.right.content;
+        card.append(heading, confidence, first, second);
+        list.append(card);
+      });
+      setMessage("memory-message", "بازبینی انجام شد؛ هیچ خاطره‌ای تغییر نکرد.");
+    } catch (error) {
+      setMessage("memory-message", error.message, true);
+    }
+  });
+
   async function loadMemories() {
     setMessage("memory-message", "در حال بارگذاری...");
     const query = $("memory-query").value.trim();
