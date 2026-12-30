@@ -310,3 +310,38 @@ def test_chat_injects_only_authenticated_owner_saved_memories_and_can_opt_out(cl
     assert "Private memory belonging only to owner B" in prompts[1]
     assert "30-minute focused work session" not in prompts[1]
     assert "30-minute focused work session" not in prompts[2]
+
+
+def test_explicit_memory_capture_requires_opt_in_and_filters_sensitive_data(client, monkeypatch):
+    from backend.app.chat_api import _explicit_memory_candidate
+    from backend.app.memory_store import EncryptedMemoryStore
+
+    assert _explicit_memory_candidate("سلام، امروز هوا خوب است") is None
+    assert _explicit_memory_candidate("به خاطر بسپار: رمز عبور من abc123 است") is None
+    assert _explicit_memory_candidate("به خاطر بسپار: پروژهٔ من CYPHER نام دارد") == "پروژهٔ من CYPHER نام دارد"
+
+    configure_provider(monkeypatch)
+    monkeypatch.setenv("PRIMARY_KEY", "test-secret")
+    def fake_urlopen(_request, timeout):
+        return FakeResponse(json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode())
+    monkeypatch.setattr("backend.app.providers.openai_compatible.urlopen", fake_urlopen)
+
+    opted_out = client.post("/v1/chat", headers={"X-Owner": "owner-a"}, json={
+        "prompt": "به خاطر بسپار: پروژهٔ من CYPHER نام دارد",
+    })
+    assert opted_out.status_code == 200
+    assert opted_out.json()["memory_saved"] is False
+
+    opted_in = client.post("/v1/chat", headers={"X-Owner": "owner-a"}, json={
+        "prompt": "به خاطر بسپار: پروژهٔ من CYPHER نام دارد", "remember": True,
+    })
+    assert opted_in.status_code == 200
+    assert opted_in.json()["memory_saved"] is True
+
+    repeated = client.post("/v1/chat", headers={"X-Owner": "owner-a"}, json={
+        "prompt": "به خاطر بسپار: پروژهٔ من CYPHER نام دارد", "remember": True,
+    })
+    assert repeated.status_code == 200
+    assert repeated.json()["memory_saved"] is False
+    saved = EncryptedMemoryStore(str(client.app.state.database_path)) if hasattr(client.app.state, "database_path") else None
+    # The API response confirms deduplication; storage is isolated in the fixture's temporary DB.
