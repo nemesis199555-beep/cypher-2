@@ -319,6 +319,48 @@ def test_chat_injects_only_authenticated_owner_saved_memories_and_can_opt_out(cl
     assert "30-minute focused work session" not in prompts[2]
 
 
+def test_chat_injects_related_owner_memories_as_supporting_context(client, monkeypatch, tmp_path):
+    from backend.app.memory_store import EncryptedMemoryStore
+
+    path = str(tmp_path / "chat.sqlite3")
+    store = EncryptedMemoryStore(path)
+    store.add(
+        "owner-a",
+        "CYPHER project uses encrypted persistent memory for personal context.",
+        tags=["cypher", "project", "memory"],
+    )
+    store.add(
+        "owner-a",
+        "CYPHER project roadmap includes planning and contextual memory retrieval.",
+        tags=["cypher", "project", "roadmap"],
+    )
+    store.add(
+        "owner-b",
+        "CYPHER project roadmap includes private account details.",
+        tags=["cypher", "project", "roadmap"],
+    )
+    configure_provider(monkeypatch)
+    monkeypatch.setenv("PRIMARY_KEY", "test-secret")
+    captured = []
+
+    def fake_urlopen(request, timeout):
+        captured.append(json.loads(request.data.decode())["messages"])
+        return FakeResponse(json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode())
+
+    monkeypatch.setattr("backend.app.providers.openai_compatible.urlopen", fake_urlopen)
+    response = client.post(
+        "/v1/chat", headers={"X-Owner": "owner-a"},
+        json={"prompt": "CYPHER encrypted memory"},
+    )
+    assert response.status_code == 200
+    system_text = "\n".join(
+        item["content"] for item in captured[0] if item["role"] == "system"
+    )
+    assert "contextual memory retrieval" in system_text
+    assert "related_context" in system_text
+    assert "private account details" not in system_text
+
+
 def test_explicit_memory_capture_requires_opt_in_and_filters_sensitive_data(client, monkeypatch):
     from backend.app.chat_api import _explicit_memory_candidate
     from backend.app.memory_store import EncryptedMemoryStore
