@@ -149,3 +149,27 @@ def test_memory_review_endpoint_returns_suggestions_without_mutating(client):
 
 def test_memory_review_endpoint_requires_authentication(client):
     assert client.get("/v1/memory/review").status_code == 401
+
+
+def test_memory_lifecycle_review_endpoint_is_authenticated_and_read_only(client):
+    headers = {"X-Owner": "owner-a"}
+    created = client.post(
+        "/v1/memory", headers=headers,
+        json={"content": "Temporary reminder", "tags": []},
+    ).json()
+    response = client.get("/v1/memory/lifecycle-review", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+    assert client.get(
+        f"/v1/memory/{created['memory_id']}", headers=headers
+    ).status_code == 200
+    assert client.get("/v1/memory/lifecycle-review").status_code == 401
+
+
+def test_memory_lifecycle_review_validates_thresholds(client):
+    response = client.get(
+        "/v1/memory/lifecycle-review",
+        headers={"X-Owner": "owner-a"},
+        params={"stale_after_days": 0},
+    )
+    assert response.status_code == 422
