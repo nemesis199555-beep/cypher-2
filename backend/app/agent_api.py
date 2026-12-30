@@ -311,6 +311,12 @@ def run_agent_goal(
         "synthesis_provider": result.synthesis_provider,
         "synthesis_model": result.synthesis_model,
         "synthesis_error": result.synthesis_error,
+        "recovery": {
+            "status": result.recovery_status,
+            "provider": result.recovery_provider,
+            "model": result.recovery_model,
+            "error": result.recovery_error,
+        },
         "goal": result.plan.goal,
         "plan": [
             {
