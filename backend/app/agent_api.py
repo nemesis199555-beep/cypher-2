@@ -30,10 +30,18 @@ _SELF_AUDIT_ACTION_PATTERN = re.compile(
 
 
 def _explicit_read_only_tool_plan(goal: str) -> dict | None:
-    """Build a fixed plan only for an explicit request to run the safe self-audit tool."""
-    if not re.search(r"(?<![\w.])project\.self_audit(?![\w.])", goal, re.IGNORECASE):
+    """Build a deterministic plan for explicit self-audit or read-only status requests."""
+    names_tool = bool(re.search(
+        r"(?<![\w.])project\.self_audit(?![\w.])", goal, re.IGNORECASE
+    ))
+    asks_read_only_status = bool(re.search(
+        r"(?:وضعیت\s+(?:فعلی\s+)?خودت|گزارش\s+(?:کوتاه\s+)?(?:از\s+)?وضعیت\s+(?:فعلی\s+)?(?:خودت|سایفر)|"
+        r"current\s+(?:system\s+)?status|status\s+report)",
+        goal, re.IGNORECASE,
+    ))
+    if not names_tool and not asks_read_only_status:
         return None
-    if not _SELF_AUDIT_ACTION_PATTERN.search(goal):
+    if names_tool and not _SELF_AUDIT_ACTION_PATTERN.search(goal):
         return None
     return {
         "goal": goal,
