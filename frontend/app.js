@@ -664,6 +664,80 @@
     }
   });
 
+  $("memory-adaptation-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const results = $("memory-adaptation-results");
+    results.replaceChildren();
+    const content = $("memory-adaptation-content").value.trim();
+    const tags = $("memory-adaptation-tags").value.split(",").map((value) => value.trim()).filter(Boolean);
+    if (!content) return;
+    const compare = event.currentTarget.querySelector('button[type="submit"]');
+    compare.disabled = true;
+    setMessage("memory-message", "در حال مقایسه اطلاعات جدید با حافظه...");
+    try {
+      const preview = await api("/v1/memory/adaptation-preview", {
+        method: "POST",
+        body: JSON.stringify({ content, tags }),
+      });
+      const intro = document.createElement("p");
+      intro.className = "section-intro";
+      intro.textContent = preview.matches.length
+        ? "موارد نزدیک پیدا شدند. اگر اطلاعات جدید جایگزین مورد قبلی است، همان مورد را انتخاب کن؛ در غیر این صورت می‌توانی آن را جداگانه ذخیره کنی."
+        : "مورد مشابهی پیدا نشد. در صورت تمایل، اطلاعات جدید را به‌عنوان خاطره‌ای مستقل ذخیره کن.";
+      results.append(intro);
+
+      const apply = async (action, memoryId, button) => {
+        button.disabled = true;
+        try {
+          const payload = { content, tags, action };
+          if (memoryId) payload.memory_id = memoryId;
+          await api("/v1/memory/adaptation-apply", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+          setMessage("memory-message", action === "replace"
+            ? "حافظهٔ قبلی با تأیید تو به‌روزرسانی شد."
+            : "اطلاعات جدید با تأیید تو ذخیره شد.");
+          results.replaceChildren();
+          $("memory-adaptation-content").value = "";
+          $("memory-adaptation-tags").value = "";
+          await loadMemories();
+        } catch (error) {
+          setMessage("memory-message", error.message, true);
+          button.disabled = false;
+        }
+      };
+
+      preview.matches.forEach((match) => {
+        const card = document.createElement("article");
+        card.className = "item-card";
+        const oldText = document.createElement("p");
+        oldText.textContent = "حافظهٔ فعلی: " + match.content;
+        const meta = document.createElement("small");
+        meta.textContent = "برچسب‌ها: " + (match.tags || []).join(" · ");
+        const replace = document.createElement("button");
+        replace.className = "primary-button";
+        replace.type = "button";
+        replace.textContent = "تأیید و جایگزینی این حافظه";
+        replace.addEventListener("click", () => apply("replace", match.memory_id, replace));
+        card.append(oldText, meta, replace);
+        results.append(card);
+      });
+
+      const saveNew = document.createElement("button");
+      saveNew.className = "secondary-button";
+      saveNew.type = "button";
+      saveNew.textContent = "ذخیره به‌عنوان حافظهٔ جدید";
+      saveNew.addEventListener("click", () => apply("save_new", null, saveNew));
+      results.append(saveNew);
+      setMessage("memory-message", "مقایسه آماده است؛ هنوز هیچ تغییری در حافظه اعمال نشده.");
+    } catch (error) {
+      setMessage("memory-message", error.message, true);
+    } finally {
+      compare.disabled = false;
+    }
+  });
+
   $("review-memory-lifecycle").addEventListener("click", async () => {
     const list = $("memory-lifecycle-list");
     list.replaceChildren();
