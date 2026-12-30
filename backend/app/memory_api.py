@@ -8,6 +8,11 @@ from pydantic import BaseModel, Field
 from .memory_store import EncryptedMemoryStore, MemoryConfigurationError
 
 
+class MemoryUpdateRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=EncryptedMemoryStore.MAX_CONTENT_CHARS)
+    tags: list[str] = Field(default_factory=list, max_length=EncryptedMemoryStore.MAX_TAGS)
+
+
 class MemoryCreateRequest(BaseModel):
     content: str = Field(min_length=1, max_length=EncryptedMemoryStore.MAX_CONTENT_CHARS)
     tags: list[str] = Field(default_factory=list, max_length=EncryptedMemoryStore.MAX_TAGS)
@@ -63,6 +68,23 @@ def create_memory_router(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         return {"items": [_serialize(record) for record in records]}
+
+    @router.put("/{memory_id}")
+    def update_memory(
+        memory_id: str,
+        request: MemoryUpdateRequest,
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        store = store_for_request()
+        try:
+            record = store.update(
+                owner_id, memory_id, request.content, tags=request.tags
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        if record is None:
+            raise HTTPException(status_code=404, detail="Memory not found.")
+        return _serialize(record)
 
     @router.get("/{memory_id}")
     def get_memory(
