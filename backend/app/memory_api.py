@@ -79,6 +79,35 @@ def create_memory_router(
             raise HTTPException(status_code=422, detail=str(exc)) from None
         return {"items": [_serialize(record) for record in records]}
 
+    @router.get("/related")
+    def search_related_memories(
+        query: str = Query(..., min_length=1, max_length=500),
+        seed_limit: int = Query(default=3, ge=1, le=10),
+        related_limit: int = Query(default=3, ge=1, le=10),
+        owner_id: str = Depends(current_user_dependency),
+    ) -> dict:
+        store = store_for_request()
+        try:
+            items = store.search_related(
+                owner_id, query=query, seed_limit=seed_limit, related_limit=related_limit
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return {
+            "items": [
+                {
+                    "record": _serialize(item["record"]),
+                    "related_to": item["related_to"],
+                    "relation": item["relation"],
+                    "score": item["score"],
+                    "reasons": item["reasons"],
+                    "shared_tags": item["shared_tags"],
+                    "shared_topics": item["shared_topics"],
+                }
+                for item in items
+            ]
+        }
+
     @router.post("/adaptation-preview")
     def preview_memory_adaptation(
         request: MemoryAdaptationPreviewRequest,
