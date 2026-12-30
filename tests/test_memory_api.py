@@ -123,3 +123,29 @@ def test_memory_update_rejects_invalid_payload(client):
         json={"content": "", "tags": []},
     )
     assert response.status_code == 422
+
+
+def test_memory_review_endpoint_returns_suggestions_without_mutating(client):
+    headers = {"X-Owner": "owner-a"}
+    first = client.post(
+        "/v1/memory", headers=headers,
+        json={"content": "CYPHER prefers concise direct technical answers.", "tags": ["preference"]},
+    ).json()
+    second = client.post(
+        "/v1/memory", headers=headers,
+        json={"content": "CYPHER prefers concise direct technical answers.", "tags": ["preference"]},
+    ).json()
+
+    response = client.get("/v1/memory/review", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["items"][0]["relation"] == "possible_duplicate"
+    assert client.get(
+        f"/v1/memory/{first['memory_id']}", headers=headers
+    ).json()["content"] == first["content"]
+    assert client.get(
+        f"/v1/memory/{second['memory_id']}", headers=headers
+    ).json()["content"] == second["content"]
+
+
+def test_memory_review_endpoint_requires_authentication(client):
+    assert client.get("/v1/memory/review").status_code == 401
