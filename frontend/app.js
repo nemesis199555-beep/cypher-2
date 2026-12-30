@@ -464,12 +464,13 @@
     try {
       const result = await api("/v1/chat", {
         method: "POST",
-        body: JSON.stringify({ prompt, task: $("chat-task").value, conversation_id: state.conversationId }),
+        body: JSON.stringify({ prompt, task: $("chat-task").value, conversation_id: state.conversationId, remember: $("chat-remember").checked }),
       });
       state.conversationId = result.conversation_id;
       sessionStorage.setItem("cypher_conversation_id", state.conversationId);
       addBubble("assistant", result.content, result.provider + " · " + result.model, { conversation_id: result.conversation_id, response_hash: result.response_hash });
-      setMessage("chat-message", "");
+      setMessage("chat-message", result.memory_saved ? "این مورد با اجازهٔ تو در حافظه ذخیره شد." : "");
+      $("chat-remember").checked = false;
     } catch (error) {
       addBubble("assistant", error.message, "خطا");
       setMessage("chat-message", error.message, true);
